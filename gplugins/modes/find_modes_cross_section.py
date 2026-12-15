@@ -14,7 +14,6 @@ output as um/lambda, e.g. 1.5um would correspond to the frequency
 from __future__ import annotations
 
 import pathlib
-import pickle
 
 import meep as mp
 import numpy as np
@@ -27,6 +26,7 @@ from gplugins.common.utils.get_sparameters_path import get_kwargs_hash
 from gplugins.modes.get_mode_solver_cross_section import (
     get_mode_solver_cross_section,
 )
+from gplugins.modes.mode_cache import is_mode_cached, load_mode, save_mode
 from gplugins.modes.types import Mode
 
 mpb.Verbosity(0)
@@ -99,13 +99,12 @@ def find_modes_cross_section(
     if cache_path:
         cache_path = pathlib.Path(cache_path)
         cache_path.mkdir(exist_ok=True, parents=True)
-        filepath = cache_path / f"{h}_{mode_number}.pkl"
 
-        if filepath.exists() and not overwrite:
+        if not overwrite and all(
+            is_mode_cached(cache_path, h, n) for n in range(nmodes)
+        ):
             for index, i in enumerate(range(mode_number, mode_number + nmodes)):
-                filepath = cache_path / f"{h}_{index}.pkl"
-                mode = pickle.loads(filepath.read_bytes())
-                modes[i] = mode
+                modes[i] = load_mode(cache_path, h, index)
             return modes
 
     # Output the x component of the Poynting vector for mode_number bands at omega
@@ -156,8 +155,7 @@ def find_modes_cross_section(
             material_indices=mode_solver.info["material_indices"],
         )
         if cache_path:
-            filepath = cache_path / f"{h}_{index}.pkl"
-            filepath.write_bytes(pickle.dumps(modes[i]))
+            save_mode(cache_path, h, index, modes[i])
 
     return modes
 
