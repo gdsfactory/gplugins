@@ -17,7 +17,7 @@ from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
 from operator import itemgetter
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any
 
 import gdsfactory as gf
 from gdsfactory.pdk import get_layer_stack
@@ -25,7 +25,7 @@ from gdsfactory.technology.layer_stack import LayerLevel
 
 logger = gf.logger
 
-MaterialProperties: TypeAlias = Mapping[str, Mapping[str, float]]
+type MaterialProperties = Mapping[str, Mapping[str, float]]
 
 DEFAULT_MATERIAL_PROPERTIES: dict[str, dict[str, float]] = {
     "vacuum": {"relative_permittivity": 1.0},

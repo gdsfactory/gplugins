@@ -26,9 +26,10 @@ What version of gplugins and each gplugin are you using? Notice that we only may
 You can find the version by running:
 
 ```python
-from gdsfactory.config import print_version_plugins
+import gdsfactory as gf
+import gplugins
 
-print_version_plugins()
+print(gf.__version__, gplugins.__version__)
 ```
 
 And update to the latest version of all plugins by running:
