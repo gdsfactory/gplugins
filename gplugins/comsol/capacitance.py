@@ -21,9 +21,6 @@ import math
 import re
 from typing import TYPE_CHECKING, Any
 
-from shapely.geometry import Point as ShapelyPoint
-from shapely.geometry import Polygon
-
 from gplugins.comsol._util import (
     MESH_TAG,
     STUDY_TAG,
@@ -31,6 +28,7 @@ from gplugins.comsol._util import (
     _format_number,
     _require_no_study,
 )
+from gplugins.comsol.layout import _polygon_contains
 from gplugins.comsol.sheet import SILICON_SELECTION
 
 if TYPE_CHECKING:
@@ -148,9 +146,7 @@ def _select_metal_faces(
             two points lie in the same polygon, if a selection holds a number
             of faces other than one, or if two selections hold the same face.
     """
-    metal_regions = [
-        Polygon(polygon.outline, polygon.holes) for polygon in layout.polygons
-    ]
+    metal_regions = list(layout.polygons)
     if len(metal_regions) != len(conductors):
         raise ValueError(
             f"the layout must hold one metal polygon per conductor, expected "
@@ -161,7 +157,7 @@ def _select_metal_faces(
         inside = [
             index
             for index, region in enumerate(metal_regions)
-            if region.contains(ShapelyPoint(point))
+            if _polygon_contains(region, point)
         ]
         if len(inside) != 1:
             raise ValueError(

@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import klayout.db as kdb
 import pytest
 
 from gplugins.klayout.get_netlist import get_l2n, get_netlist
@@ -29,7 +28,7 @@ def spice_netlist(tmpdir_factory: pytest.TempdirFactory) -> str:
     gdspath = c.write_gds(gdsdir=tmp_path)
     netlist = get_netlist(gdspath)
     netlist_path = str(Path(tmp_path) / f"{c.name}.spice")
-    netlist.write(netlist_path, kdb.NetlistSpiceWriter())
+    netlist.write(netlist_path)
     return netlist_path
 
 

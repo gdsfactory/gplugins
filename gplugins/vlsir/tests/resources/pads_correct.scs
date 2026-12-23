@@ -3,7 +3,7 @@
 //
 
 subckt pad_S100_100_LMTOP_PO0__fd0881f6
-  + 1 2
+  + __temp_net_0__
   + // No parameters
 
 
@@ -15,25 +15,25 @@ subckt pads_correct_Ppad_CSmetal3
 
   1
   + // Ports:
-  + ( tl,tr tr )
+  + ( tl,tr )
   +  pad_S100_100_LMTOP_PO0__fd0881f6
   + // No parameters
 
   2
   + // Ports:
-  + ( tl,tr tl )
+  + ( bl,br )
   +  pad_S100_100_LMTOP_PO0__fd0881f6
   + // No parameters
 
   3
   + // Ports:
-  + ( bl,br br )
+  + ( tl,tr )
   +  pad_S100_100_LMTOP_PO0__fd0881f6
   + // No parameters
 
   4
   + // Ports:
-  + ( bl,br bl )
+  + ( bl,br )
   +  pad_S100_100_LMTOP_PO0__fd0881f6
   + // No parameters
 

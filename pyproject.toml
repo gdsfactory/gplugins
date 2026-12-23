@@ -18,7 +18,6 @@ dependencies = [
   "pint",
   "pydantic>=2",
   "scipy<2",
-  "shapely<3",
   "tqdm",
   "typer",
   "xarray>=2023.8,<2026.10"
@@ -39,7 +38,7 @@ file = "LICENSE"
 
 [project.optional-dependencies]
 ansys = ["polars", "pyaedt>=1.8.0"]
-comsol = ["MPh>=1.4,<2", "shapely"]
+comsol = ["MPh>=1.4,<2"]
 dev = [
   "gmsh<5",
   "hypothesis",
@@ -48,7 +47,8 @@ dev = [
   "pyswarms",
   "pytest",
   "pytest-cov",
-  "pytest_regressions"
+  "pytest_regressions",
+  "shapely<3"
 ]
 devsim = ["devsim", "pyvista<=0.49.2", "tidy3d>=2.11.1,<2.13.0"]
 docs = [
@@ -66,10 +66,9 @@ docs = [
 elmer = ["gmsh<5", "jinja2", "meshwell~=2.1.1", "nest-asyncio", "pandas"]
 emode = ["emode>=1.1.27"]
 femwell = ["femwell~=0.1.11", "gmsh<5", "meshwell~=2.1.1"]
-gfviz = ["jinja2", "fastapi", "shapely", "natsort"]
+gfviz = ["jinja2", "fastapi", "natsort"]
 klayout = [
   "gitpython",
-  "klayout",
   "networkx",
   "pyvis<=0.3.2",
   "typing-extensions",
@@ -79,15 +78,15 @@ klayout = [
 luminescent = ["luminescent>=0.2.12,<4.9.0", "sortedcontainers"]
 maintainer = ["mypy", "tbump", "towncrier"]
 meow = ["meow-sim>=0.15", "sax>=0.17,<0.19", "tidy3d>=2.11.1,<2.13.0"]
-meshwell = ["gmsh<5", "shapely", "meshwell~=2.1.1"]
-path_length_analysis = ["bokeh", "networkx", "numba>=0.60", "shapely"]
+meshwell = ["gmsh<5", "meshwell~=2.1.1"]
+path_length_analysis = ["bokeh", "networkx", "numba>=0.60"]
 sax = ["sax>=0.17,<0.19"]
 schematic = ["bokeh", "ipywidgets", "natsort"]
 tidy3d = ["tidy3d>=2.11.1,<2.13.0", "gdstk", "pytz"]  # pin max version because tidy3d often introduces breaking API changes across minor releases
-vlsir = ["klayout", "vlsir", "vlsirtools"]
+vlsir = ["vlsir", "vlsirtools"]
 
 [tool.codespell]
-ignore-words-list = 'te, te/tm, te, ba, fpr, fpr_spacing, ro, nd, donot, schem, Ue'
+ignore-words-list = 'te, te/tm, te, ba, fpr, fpr_spacing, ro, nd, donot, schem, Ue, Euclidian'
 skip = 'notebooks/palace_02_fullwave.ipynb'
 
 [tool.mypy]

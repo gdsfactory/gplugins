@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import klayout.db as pya
+from gdsfactory._gdsf import kernel
 from gdsfactory.typings import ComponentOrPath
 
-from gplugins.klayout.utils import component_or_path_to_layout
+from gplugins.common.utils.regions import component_layer_region, edge_pairs_area
+from gplugins.klayout.utils import component_or_path_to_component
 
 
 def check_inclusion(
@@ -33,25 +34,27 @@ def check_inclusion(
         max_projection: upper limit of the projected length of one edge onto another.
 
     """
-    layout, cell = component_or_path_to_layout(gdspath)
-    a = pya.Region(cell.begin_shapes_rec(layout.layer(*layer_in)))
-    b = pya.Region(cell.begin_shapes_rec(layout.layer(*layer_out)))
+    component = component_or_path_to_component(gdspath)
+    a = component_layer_region(component, layer_in)
+    b = component_layer_region(component, layer_out)
 
-    valid_metrics = ["Square", "Euclidean"]
+    valid_metrics = {
+        "Square": kernel.Metrics.Square,
+        "Euclidean": kernel.Metrics.Euclidian,
+    }
     if metrics not in valid_metrics:
-        raise ValueError("metrics = {metrics!r} not in {valid_metrics}")
-    metrics = getattr(pya.Region, metrics)
+        raise ValueError(f"metrics = {metrics!r} not in {list(valid_metrics)}")
 
     d = b.inside_check(
         a,
-        min_inclusion * dbu,
+        round(min_inclusion * dbu),
         whole_edges,
-        metrics,
+        valid_metrics[metrics],
         ignore_angle_deg,
         min_projection,
         max_projection,
     )
-    return d.polygons().area()
+    return edge_pairs_area(d)
 
 
 if __name__ == "__main__":
@@ -61,9 +64,6 @@ if __name__ == "__main__":
     inclusion = 0.1
     w2 = w1 - inclusion
     min_inclusion = 0.11
-    # min_inclusion = 0.01
-    dbu = 1000
-    layer = (1, 0)
     c = gf.Component()
     r1 = c << gf.components.rectangle(size=(w1, w1), layer=(1, 0))
     r2 = c << gf.components.rectangle(size=(w2, w2), layer=(2, 0))
@@ -71,17 +71,4 @@ if __name__ == "__main__":
     r1.y = 0
     r2.x = 0
     r2.y = 0
-    gdspath = c
-    gf.show(gdspath)
     print(check_inclusion(c, min_inclusion=min_inclusion))
-
-    # if isinstance(gdspath, gf.Component):
-    #     gdspath.flatten()
-    #     gdspath = gdspath.write_gds()
-    # layout = pya.Layout()
-    # layout.read(str(gdspath))
-    # cell = layout.top_cell()
-    # region = pya.Region(cell.begin_shapes_rec(layout.layer(layer[0], layer[1])))
-
-    # d = region.space_check(min_inclusion * dbu)
-    # print(d.polygons().area())

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import pathlib
+import xml.etree.ElementTree as ET
 
 import matplotlib.pyplot as plt
 import yaml
-from klayout import rdb
 
 PathType = pathlib.Path | str
 
@@ -36,20 +36,17 @@ def count_drc(rdb_path: PathType, threshold: int = 0) -> dict[str, int]:
 def _get_errors(
     rdb_path: PathType, threshold: int, errors_dict: dict[str, int]
 ) -> dict[str, int]:
-    r = rdb.ReportDatabase("name")
-    r.load(str(rdb_path))
-
-    categories = {cat.rdb_id(): cat for cat in r.each_category()}
+    root = ET.parse(rdb_path).getroot()
+    errors_by_category: dict[str, int] = {}
+    for item in root.findall(".//items/item"):
+        category = (item.findtext("category") or "").strip().strip("'")
+        errors_by_category[category] = errors_by_category.get(category, 0) + 1
 
     errors_total = 0
-
-    for category_id, category in categories.items():
-        errors_per_category = r.each_item_per_category(category_id)
-        errors = len(list(errors_per_category))
+    for category, errors in errors_by_category.items():
         errors_total += errors
-
         if errors > threshold:
-            errors_dict[category.name()] = errors
+            errors_dict[category] = errors
 
     errors_dict["total"] = errors_total
     return dict(sorted(errors_dict.items(), key=lambda item: item[1], reverse=True))

@@ -25,12 +25,19 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import gdsfactory as gf
-from shapely.geometry import Polygon
-from shapely.ops import unary_union
+from gdsfactory._gdsf import kernel
+from gdsfactory.typings import LayerSpec
+
+from gplugins.common.utils.regions import (
+    component_layer_region,
+    point_in_polygon,
+    points_to_dbu,
+    region_to_polygons,
+    representative_point,
+)
 
 if TYPE_CHECKING:
     from gdsfactory.component import Component
-    from gdsfactory.typings import LayerSpec
 
 type Point = tuple[float, float]
 
@@ -205,90 +212,97 @@ def prepare_comsol_layout(
 
     dbu = component.kcl.dbu
     region = _metal_region(component, layer)
-    if planes is not None and not region.is_empty:
+    if planes is not None and not region.is_empty():
         low_dbu, high_dbu = planes.snap(dbu)
-        low_um, high_um = low_dbu * dbu, high_dbu * dbu
-        minx, miny, maxx, maxy = region.bounds
+        bbox = region.bbox()
+        minx, miny, maxx, maxy = bbox.left, bbox.bottom, bbox.right, bbox.top
         clip_box = (
-            Polygon(
+            kernel.Region(
                 [
-                    (low_um, miny),
-                    (high_um, miny),
-                    (high_um, maxy),
-                    (low_um, maxy),
+                    kernel.Polygon(
+                        [
+                            (low_dbu, miny),
+                            (high_dbu, miny),
+                            (high_dbu, maxy),
+                            (low_dbu, maxy),
+                        ]
+                    )
                 ]
             )
             if planes.axis == 0
-            else Polygon(
+            else kernel.Region(
                 [
-                    (minx, low_um),
-                    (maxx, low_um),
-                    (maxx, high_um),
-                    (minx, high_um),
+                    kernel.Polygon(
+                        [
+                            (minx, low_dbu),
+                            (maxx, low_dbu),
+                            (maxx, high_dbu),
+                            (minx, high_dbu),
+                        ]
+                    )
                 ]
             )
         )
-        region = region.intersection(clip_box)
+        region = region & clip_box
 
-    if region.is_empty:
+    if region.is_empty():
         where = " between the feed planes" if planes is not None else ""
         raise ValueError(
             f"Component {component.name!r} has no metal on layer "
             f"{gf.get_layer_tuple(layer)}{where} to extract"
         )
 
-    xmin, ymin, xmax, ymax = region.bounds
+    bbox = region.bbox()
     return ComsolLayout(
-        polygons=_polygons_from_shapes(region),
+        polygons=_polygons_from_shapes(region, dbu),
         feed_ports=ports,
-        bbox=ComsolBoundingBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax),
+        bbox=ComsolBoundingBox(
+            xmin=bbox.left * dbu,
+            ymin=bbox.bottom * dbu,
+            xmax=bbox.right * dbu,
+            ymax=bbox.top * dbu,
+        ),
     )
 
 
-def _metal_region(component: Component, layer: LayerSpec) -> Polygon:
-    """Return the merged geometry of ``layer``, hierarchy flattened.
-
-    Returns:
-        The merged shapely geometry in µm.
-    """
-    spec = gf.get_layer_tuple(layer)
-    polygons = [
-        Polygon(walk).buffer(0)
-        for walk in component.get_polygons(merge=False, by="tuple", layers=[spec]).get(
-            spec, []
-        )
-        if len(walk) >= 3
-    ]
-    if not polygons:
-        return Polygon()
-    return unary_union(polygons)
+def _polygon_to_region(polygon: ComsolPolygon, dbu: float = 1e-3) -> kernel.Region:
+    """Convert a COMSOL polygon to a kernel Region at the database grid."""
+    outer = points_to_dbu(polygon.outline, dbu)
+    holes = [points_to_dbu(hole, dbu) for hole in polygon.holes]
+    return kernel.Region([kernel.Polygon(outer, holes)])
 
 
-def _polygonal_parts(geometry: object) -> list[Polygon]:
-    if geometry.geom_type == "Polygon":
-        return [geometry]
-    if geometry.geom_type in ("MultiPolygon", "GeometryCollection"):
-        return [part for item in geometry.geoms for part in _polygonal_parts(item)]
-    return []
+def _polygon_contains(polygon: ComsolPolygon, point: Point) -> bool:
+    """Return whether a micron point lies inside a COMSOL polygon."""
+    return point_in_polygon(point, polygon.outline, polygon.holes)
 
 
-def _polygons_from_shapes(geometry: object) -> tuple[ComsolPolygon, ...]:
-    """Convert shapely polygons to µm :class:`ComsolPolygon` values.
+def _polygon_representative_point(polygon: ComsolPolygon) -> Point:
+    """Return a point guaranteed to lie inside a COMSOL polygon."""
+    return representative_point(polygon.outline, polygon.holes)
+
+
+def _metal_region(component: Component, layer: LayerSpec) -> kernel.Region:
+    """Return the merged kernel Region of ``layer``, hierarchy flattened."""
+    return component_layer_region(component, layer, dbu=component.kcl.dbu)
+
+
+def _polygons_from_shapes(
+    region: kernel.Region,
+    dbu: float = 1e-3,
+) -> tuple[ComsolPolygon, ...]:
+    """Convert kernel Region polygons to µm :class:`ComsolPolygon` values.
 
     Returns:
         One :class:`ComsolPolygon` per polygon, holes preserved.
     """
     return tuple(
         ComsolPolygon(
-            outline=tuple(
-                (float(x), float(y)) for x, y in list(polygon.exterior.coords)[:-1]
-            ),
-            holes=tuple(
-                tuple((float(x), float(y)) for x, y in list(ring.coords)[:-1])
-                for ring in polygon.interiors
-            ),
+            outline=tuple((float(x), float(y)) for x, y in outer),
+            holes=tuple(tuple((float(x), float(y)) for x, y in hole) for hole in holes),
         )
-        for polygon in _polygonal_parts(geometry)
+        for outer, holes in region_to_polygons(region, dbu)
+        if len(outer) >= 3
     )
 
 
@@ -418,14 +432,19 @@ def validate_crop_containment(
 
     if gap_layer is None:
         return
-    spec = gf.get_layer_tuple(gap_layer)
-    gap_shapes = component.get_polygons(by="tuple", layers=[spec]).get(spec, [])
-    if not gap_shapes:
+    gap_region = _metal_region(component, gap_layer)
+    if gap_region.is_empty():
         raise ValueError("crop_to_feed_ports requires gaps at both feed planes")
-    gaps = unary_union(
-        [Polygon(shape).buffer(0) for shape in gap_shapes if len(shape) >= 3]
+    gap_bbox = gap_region.bbox()
+    low, high = _axial_bounds(
+        (
+            gap_bbox.left * dbu,
+            gap_bbox.bottom * dbu,
+            gap_bbox.right * dbu,
+            gap_bbox.top * dbu,
+        ),
+        planes.axis,
     )
-    low, high = _axial_bounds(gaps.bounds, planes.axis)
     if low > low_plane or high < high_plane:
         raise ValueError(
             "crop_to_feed_ports requires the gaps to reach both feed "

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import klayout.db as pya
+from gdsfactory._gdsf import kernel
 from gdsfactory.typings import ComponentOrPath
 
-from gplugins.klayout.utils import component_or_path_to_layout
+from gplugins.common.utils.regions import component_layer_region, edge_pairs_area
+from gplugins.klayout.utils import component_or_path_to_component
 
 
 def check_space(
@@ -41,35 +42,34 @@ def check_space(
         ignore_angle_deg: The angle above which no check is performed.
         other: The other region against which to check.
         whole_edges: If true, deliver the whole edges.
-        metrics: Specify the metrics type 'Euclidian, square'.
+        metrics: Specify the metrics type 'Euclidean, square'.
         min_projection: lower threshold of the projected length of one edge onto another.
         max_projection: upper limit of the projected length of one edge onto another.
 
     """
-    layout, cell = component_or_path_to_layout(gdspath)
-    region = pya.Region(cell.begin_shapes_rec(layout.layer(*layer)))
+    component = component_or_path_to_component(gdspath)
+    region = component_layer_region(component, layer)
 
-    valid_metrics = ["Square", "Euclidean"]
-
+    valid_metrics = {
+        "Square": kernel.Metrics.Square,
+        "Euclidean": kernel.Metrics.Euclidian,
+    }
     if metrics not in valid_metrics:
-        raise ValueError("metrics = {metrics!r} not in {valid_metrics}")
-    metrics = getattr(pya.Region, metrics)
+        raise ValueError(f"metrics = {metrics!r} not in {list(valid_metrics)}")
 
     d = region.space_check(
-        int(min_space * dbu),
+        round(min_space * dbu),
         whole_edges,
-        metrics,
+        valid_metrics[metrics],
         ignore_angle_deg,
         min_projection,
         max_projection,
     )
-    # print(d.polygons().area())
-    return d.polygons().area()
+    return edge_pairs_area(d)
 
 
 if __name__ == "__main__":
     import gdsfactory as gf
-    from gdsfactory.component import Component
     from gdsfactory.gpdk import LAYER
 
     space = 0.12
@@ -77,17 +77,4 @@ if __name__ == "__main__":
     dbu = 1000
     layer = LAYER.WG
     gdspath = gf.components.straight_array(spacing=space)
-    gf.show(gdspath)
-
-    if isinstance(gdspath, Component):
-        gdspath.flatten()
-        gdspath = gdspath.write_gds()
-
-    layout = pya.Layout()
-    layout.read(str(gdspath))
-    cell = layout.top_cell()
-    region = pya.Region(cell.begin_shapes_rec(layout.layer(layer[0], layer[1])))
-    print(region.corners().area())
-    metrics = "Square"
-    metrics = getattr(pya.Region, metrics)
-    d = region.space_check(min_space * dbu, False, metrics, 80, None, None)
+    print(check_space(gdspath, layer=layer, min_space=min_space, dbu=dbu))

@@ -1,0 +1,1 @@
+Drop the klayout and base shapely dependencies. KLayout DRC, density, dataprep and netlist helpers now use the gdsfactory Rust geometry kernel, and plugin geometry operations use kernel regions. Shapely remains only for interfaces that require it, such as meshwell and tidy3d, and for tests.

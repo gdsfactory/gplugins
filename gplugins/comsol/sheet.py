@@ -15,11 +15,18 @@ import contextlib
 import math
 from typing import TYPE_CHECKING, Any
 
-from shapely.geometry import Point as ShapelyPoint
-from shapely.geometry import Polygon
-from shapely.geometry.base import BaseGeometry
+from gdsfactory._gdsf import kernel
 
+from gplugins.common.utils.regions import (
+    distance_to_boundary,
+    region_representative_point,
+)
 from gplugins.comsol._util import _add_polygon, _format_number
+from gplugins.comsol.layout import (
+    ComsolPolygon,
+    _polygon_representative_point,
+    _polygon_to_region,
+)
 
 if TYPE_CHECKING:
     import mph
@@ -223,7 +230,7 @@ def _face_probe(
     component: Any,
     tag: str,
     point: Point,
-    region: BaseGeometry,
+    region: kernel.Region,
     z_half_extent_um: float,
 ) -> tuple[int, ...]:
     """Add a Box probe that fits inside ``region`` around ``point`` and read it back.
@@ -236,7 +243,7 @@ def _face_probe(
     Returns:
         The entities the selection resolved to, as COMSOL reports them.
     """
-    room = region.boundary.distance(ShapelyPoint(point))
+    room = distance_to_boundary(region, point)
     half_width = min(_PROBE_MAX_HALF_WIDTH_UM, _PROBE_BOUNDARY_FRACTION * room)
     half_height = min(half_width, z_half_extent_um)
     component.selection().create(tag, "Box")
@@ -278,12 +285,12 @@ def _check_imprint(
         substrate_thickness_um, air_height_um
     )
     for index, polygon in enumerate(layout.polygons):
-        metal_region = Polygon(polygon.outline, polygon.holes)
-        metal_point = metal_region.representative_point()
+        metal_region = _polygon_to_region(polygon)
+        metal_point = _polygon_representative_point(polygon)
         metal = _face_probe(
             component,
             f"{_PROBE_PREFIX}_metal{index}",
-            (metal_point.x, metal_point.y),
+            metal_point,
             metal_region,
             z_half_extent_um,
         )
@@ -294,24 +301,22 @@ def _check_imprint(
                 "into a single sheet face"
             )
         for hole, points in enumerate(polygon.holes):
-            hole_region = Polygon(points)
+            hole_region = _polygon_to_region(ComsolPolygon(outline=points))
             # Another island can sit inside the hole, so the probe has to aim at
             # what is dielectric there, not at the hole's own middle.
             for other, other_polygon in enumerate(layout.polygons):
                 if other != index:
-                    hole_region = hole_region.difference(
-                        Polygon(other_polygon.outline, other_polygon.holes)
-                    )
-            if hole_region.is_empty:
+                    hole_region = hole_region - _polygon_to_region(other_polygon)
+            if hole_region.is_empty():
                 raise ValueError(
                     f"hole {hole} of metal polygon {index} leaves no dielectric to "
                     "probe: other metal polygons cover it completely"
                 )
-            hole_point = hole_region.representative_point()
+            hole_point = region_representative_point(hole_region)
             hole_faces = _face_probe(
                 component,
                 f"{_PROBE_PREFIX}_hole{index}_{hole}",
-                (hole_point.x, hole_point.y),
+                hole_point,
                 hole_region,
                 z_half_extent_um,
             )

@@ -18,6 +18,27 @@ material_name_to_fdtdz = {
 }
 
 
+def _ring_contains(ring, x_grid, y_grid):
+    """Return a boolean mask of grid points inside a closed polygon ring."""
+    inside = np.zeros(x_grid.shape, dtype=bool)
+    for index in range(len(ring)):
+        x1, y1 = ring[index]
+        x2, y2 = ring[(index + 1) % len(ring)]
+        crosses = (y1 > y_grid) != (y2 > y_grid)
+        if not crosses.any():
+            continue
+        x_intersect = (x2 - x1) * (y_grid - y1) / (y2 - y1) + x1
+        inside ^= crosses & (x_grid < x_intersect)
+    return inside
+
+
+def _polygon_contains_mask(outer, holes, x_grid, y_grid):
+    mask = _ring_contains(outer, x_grid, y_grid)
+    for hole in holes:
+        mask ^= _ring_contains(hole, x_grid, y_grid)
+    return mask
+
+
 def component_to_np(
     component,
     nm_per_pixel: float = 20,
@@ -26,8 +47,7 @@ def component_to_np(
     pad_width: int = 0,
 ):
     """Rasterize component layers into a numpy array at ``nm_per_pixel`` resolution."""
-    import shapely
-    from gplugins.common.utils.geometry import layer_to_shapely_polygons
+    from gplugins.common.utils.regions import component_layer_region, region_to_polygons
 
     if layers is None:
         layers = list(component.layers)
@@ -48,12 +68,11 @@ def component_to_np(
     x_grid, y_grid = np.meshgrid(xs, ys, indexing="ij")
     array = np.zeros((nx, ny), dtype=float)
     for layer, value in zip(layers, values):
-        geometry = layer_to_shapely_polygons(
-            component, layer, round_tol=6, simplify_tol=0
-        )
-        if geometry.is_empty:
-            continue
-        array[shapely.contains_xy(geometry, x_grid, y_grid)] = value
+        region = component_layer_region(component, layer)
+        for outer, holes in region_to_polygons(region, component.kcl.dbu):
+            array[
+                _polygon_contains_mask(outer, holes, x_grid, y_grid)
+            ] = value
     return array
 
 
