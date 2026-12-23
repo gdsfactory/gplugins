@@ -18,6 +18,45 @@ material_name_to_fdtdz = {
 }
 
 
+def component_to_np(
+    component,
+    nm_per_pixel: float = 20,
+    layers=None,
+    values=None,
+    pad_width: int = 0,
+):
+    """Rasterize component layers into a numpy array at ``nm_per_pixel`` resolution."""
+    import shapely
+    from gplugins.common.utils.geometry import layer_to_shapely_polygons
+
+    if layers is None:
+        layers = list(component.layers)
+    if values is None:
+        values = [1.0] * len(layers)
+
+    (xmin, ymin), (xmax, ymax) = component.bbox
+    pixel = nm_per_pixel * 1e-3
+    if pad_width:
+        xmin -= pad_width * pixel
+        ymin -= pad_width * pixel
+        xmax += pad_width * pixel
+        ymax += pad_width * pixel
+    nx = max(int(np.ceil((xmax - xmin) / pixel)), 1)
+    ny = max(int(np.ceil((ymax - ymin) / pixel)), 1)
+    xs = xmin + (np.arange(nx) + 0.5) * pixel
+    ys = ymin + (np.arange(ny) + 0.5) * pixel
+    x_grid, y_grid = np.meshgrid(xs, ys, indexing="ij")
+    array = np.zeros((nx, ny), dtype=float)
+    for layer, value in zip(layers, values):
+        geometry = layer_to_shapely_polygons(
+            component, layer, round_tol=6, simplify_tol=0
+        )
+        if geometry.is_empty:
+            continue
+        array[shapely.contains_xy(geometry, x_grid, y_grid)] = value
+    return array
+
+
 def create_physical_grid(xmin, ymin, zmin, epsilon, nm_per_pixel):
     _, xinds, yinds, zinds = np.shape(epsilon)
     xmax = xmin + xinds * nm_per_pixel * 1e-3 * 2  # Factor of 2 from Yee grid?
@@ -92,7 +131,8 @@ def component_to_epsilon_pjz(
         ]
 
         # Get the epsilon matrix
-        i = component.to_np(
+        i = component_to_np(
+            component=component,
             nm_per_pixel=nm_per_pixel,
             layers=current_layers,
             values=current_indices,

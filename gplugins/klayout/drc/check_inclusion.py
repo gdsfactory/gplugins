@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import klayout.db as pya
 from gdsfactory.typings import ComponentOrPath
+
+from gplugins.klayout.utils import component_or_path_to_layout
 
 
 def check_inclusion(
@@ -33,13 +33,9 @@ def check_inclusion(
         max_projection: upper limit of the projected length of one edge onto another.
 
     """
-    if isinstance(gdspath, str | Path):
-        gdspath = gf.import_gds(gdspath)
-
-    layout = gdspath.kcl
-    cell = gdspath.kdb_cell
-    a = pya.Region(cell.begin_shapes_rec(layout.layer(layer_in[0], layer_in[1])))
-    b = pya.Region(cell.begin_shapes_rec(layout.layer(layer_out[0], layer_out[1])))
+    layout, cell = component_or_path_to_layout(gdspath)
+    a = pya.Region(cell.begin_shapes_rec(layout.layer(*layer_in)))
+    b = pya.Region(cell.begin_shapes_rec(layout.layer(*layer_out)))
 
     valid_metrics = ["Square", "Euclidean"]
     if metrics not in valid_metrics:

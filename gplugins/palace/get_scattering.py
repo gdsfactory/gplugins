@@ -25,10 +25,12 @@ from gplugins.common.utils.async_helpers import (
     execute_and_stream_output,
     run_async_with_event_loop,
 )
+from gplugins.common.utils.get_component_with_net_layers import (
+    compare_layerlevel_and_port_layers,
+)
 from gplugins.meshwell.get_meshwell_3D import get_meshwell_prisms
 from meshwell.cad import cad
 from meshwell.mesh import mesh
-from gdsfactory.technology.layer_stack import LogicalLayer
 
 DRIVE_JSON = "driven.json"
 DRIVEN_TEMPLATE = Path(__file__).parent / DRIVE_JSON
@@ -408,7 +410,11 @@ def run_scattering_simulation_palace(
     comp_layers_names = [gf.get_layer_name(layer) for layer in component.layers]
 
     ground_layers = {
-        next(k for k, v in layer_stack.layers.items() if v.layer == LogicalLayer(layer=port.layer))
+        next(
+            k
+            for k, v in layer_stack.layers.items()
+            if compare_layerlevel_and_port_layers(v, port)
+        )
         for port in component.ports
     } | {layer for layer in comp_layers_names if "_bw" in layer}
     # TODO infer port delimiter from somewhere
@@ -460,7 +466,7 @@ def run_scattering_simulation_palace(
 
     lumped_two_port_directions = {
         ports[0]: _xy_plusminus_direction(
-            *[port.center for port in component.get_ports_list()]
+            *[port.center for port in component.ports]
             # *[component.get_ports_dict()[port].center for port in ports]
         )
         for ports in itertools.chain(

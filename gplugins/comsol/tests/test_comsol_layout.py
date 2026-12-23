@@ -24,11 +24,6 @@ METAL = (1, 0)
 GAP = (2, 0)
 
 
-@pytest.fixture(autouse=True)
-def _generic_pdk() -> None:
-    gf.gpdk.PDK.activate()
-
-
 def _ground_with_trace(length: float = 100.0, margin: float = 20.0) -> gf.Component:
     """A ground plane with a slot, a centre trace in it, and two feed ports.
 
@@ -78,15 +73,13 @@ def _ring() -> gf.Component:
     Returns:
         The component.
     """
-    c = gf.Component()
-    c.add_polygon([(0, 0), (40, 0), (40, 40), (0, 40)], layer=METAL)
-    c.add_polygon([(10, 10), (30, 10), (30, 30), (10, 30)], layer=GAP)
-    region = gf.kdb.Region(c.begin_shapes_rec(c.kcl.layer(*METAL))) - gf.kdb.Region(
-        c.begin_shapes_rec(c.kcl.layer(*GAP))
+    metal = gf.Component()
+    metal.add_polygon([(0, 0), (40, 0), (40, 40), (0, 40)], layer=METAL)
+    gap = gf.Component()
+    gap.add_polygon([(10, 10), (30, 10), (30, 30), (10, 30)], layer=GAP)
+    return gf.boolean(
+        metal, gap, operation="not", layer=METAL, layer1=METAL, layer2=GAP
     )
-    out = gf.Component()
-    out.add_polygon(region, layer=METAL)
-    return out
 
 
 def test_unfed_extraction_keeps_holes_and_bbox():

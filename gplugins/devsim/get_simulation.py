@@ -269,13 +269,13 @@ if __name__ == "__main__":
     NPP_location = waveguide.extract(layermap.NPP)
     PPP_location = waveguide.extract(layermap.PPP)
     waveguide.add_ref(
-        gf.geometry.boolean(
-            via_contact_locations, NPP_location, operation="AND", layer=anode_layer
+        gf.boolean(
+            via_contact_locations, NPP_location, operation="and", layer=anode_layer
         )
     )
     waveguide.add_ref(
-        gf.geometry.boolean(
-            via_contact_locations, PPP_location, operation="AND", layer=cathode_layer
+        gf.boolean(
+            via_contact_locations, PPP_location, operation="and", layer=cathode_layer
         )
     )
 

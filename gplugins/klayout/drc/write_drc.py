@@ -13,7 +13,6 @@ import pathlib
 from dataclasses import asdict, is_dataclass
 
 import gdsfactory as gf
-from gdsfactory.install import get_klayout_path
 from gdsfactory.typings import CrossSectionSpec, Layer, PathType
 
 layer_name_to_min_width: dict[str, float]
@@ -265,8 +264,8 @@ def connectivity_checks(
     """
     connectivity_check = ""
     for i, layer_name in enumerate(WG_cross_sections):
-        layer = gf.pdk.get_cross_section(layer_name).width
-        layer_name = gf.pdk.get_cross_section(layer_name).layer
+        layer = gf.get_cross_section(layer_name).width
+        layer_name = gf.get_cross_section(layer_name).layer
         connectivity_check = connectivity_check.join(
             f"""{layer_name}_PIN2 = {layer_name}_PIN.sized(0.0).merged\n
 {layer_name}_PIN2 = {layer_name}_PIN2.rectangles.without_area({layer} * {pin_widths if isinstance(pin_widths, float) else pin_widths[i]}) - {layer_name}_PIN2.rectangles.with_area({layer} * 2 * {pin_widths if isinstance(pin_widths, float) else pin_widths[i]})\n
@@ -284,11 +283,17 @@ def write_layer_definition(layers: dict[str, Layer]) -> list[str]:
     Args:
         layers: layer definitions can be dict, dataclass or pydantic BaseModel.
     """
-    layers = asdict(layers) if is_dataclass(layers) else layers
+    from gplugins.common.utils.layer_stack import resolve_layer_tuple
+
+    if is_dataclass(layers):
+        layer_map = asdict(layers)
+    elif hasattr(layers, "items"):
+        layer_map = dict(layers.items())
+    else:
+        layer_map = dict(layers)
     out = []
-    for layer in layers:
-        layer_name = str(layer)
-        layer_tuple = tuple(layer)
+    for layer_name, layer_spec in layer_map.items():
+        layer_tuple = resolve_layer_tuple(layer_spec)
         out += [f"{layer_name} = input({layer_tuple[0]}, {layer_tuple[1]})"]
     return out
 
@@ -434,7 +439,7 @@ def write_drc_deck_macro(
     )
 
     script += drc_script_end
-    filepath = filepath or get_klayout_path() / "drc" / f"{name}.lydrc"
+    filepath = filepath or pathlib.Path.home() / ".klayout" / "drc" / f"{name}.lydrc"
     filepath = pathlib.Path(filepath)
     dirpath = filepath.parent
     dirpath.mkdir(parents=True, exist_ok=True)

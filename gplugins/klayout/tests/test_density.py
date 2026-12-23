@@ -3,8 +3,8 @@ from __future__ import annotations
 import gdsfactory as gf
 import numpy as np
 import pytest
-from gdsfactory.config import PATH
 
+from gplugins.common.config import PATH
 from gplugins.klayout.get_density import (
     calculate_density,
     density_data_to_meshgrid,
@@ -47,12 +47,15 @@ expected_densities = (
     ],
 )
 def test_calculate_density(layer, tile_size, expected_densities) -> None:
+    PATH.test_data.mkdir(exist_ok=True, parents=True)
     gdspath = PATH.test_data / "test_gds_density1.gds"
 
     test_component = component_test_density1()
     test_component.write_gds(PATH.test_data / "test_gds_density1.gds")
 
-    threads = gf.config.get_number_of_cores()
+    import os
+
+    threads = max(1, os.cpu_count() or 1)
 
     bbox = get_gds_bbox(gdspath=gdspath)
     if expected_densities is None:

@@ -99,7 +99,7 @@ def _s_header_to_port_idxs(s):
 
 if __name__ == "__main__":
     # import matplotlib.pyplot as plt
-    from gdsfactory.config import PATH
+    from gplugins.common.config import PATH
 
     filepath = PATH.sparameters / "mmi1x2_d542be8a.csv"
     filepath = PATH.sparameters / "mmi1x2_00cc8908.csv"

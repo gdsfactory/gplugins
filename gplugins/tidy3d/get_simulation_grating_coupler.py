@@ -8,11 +8,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 import tidy3d as td
 from gdsfactory.component import Component
-from gdsfactory.pdk import get_layer, get_layer_stack
-from gdsfactory.technology import DerivedLayer, LayerStack, LogicalLayer
+from gdsfactory.pdk import get_layer_stack
+from gdsfactory.technology import LayerStack
 from gdsfactory.typings import CrossSectionSpec, LayerSpecs
 
 from gplugins.common.base_models.component import move_polar_rad_copy
+from gplugins.common.utils.layer_stack import (
+    component_with_derived_layers,
+    resolve_layer_tuple,
+)
 from gplugins.tidy3d.materials import get_medium
 
 
@@ -219,18 +223,22 @@ def get_simulation_grating_coupler(
     layer_stack = layer_stack or get_layer_stack()
 
     # Exclude specified layers
-    exclude_layers = exclude_layers or ()
-    exclude_layers = [get_layer(layer) for layer in exclude_layers]
+    exclude_layer_tuples = {
+        tuple(gf.get_layer(layer)) for layer in (exclude_layers or ())
+    }
 
     # Get component with derived layers applied
-    component_with_booleans = layer_stack.get_component_with_derived_layers(component)
+    component_with_booleans = component_with_derived_layers(component, layer_stack)
 
     # Extract polygons per layer
-    polygons_per_layer = component_with_booleans.get_polygons_points(merge=True)
+    polygons_per_layer = component_with_booleans.get_polygons_points(
+        merge=True, by="tuple"
+    )
     if not polygons_per_layer:
         raise ValueError(
             f"{component.name!r} does not have polygons defined in the "
-            f"layer_stack or layer_views for the active Pdk {gf.get_active_pdk().name!r}"
+            f"layer_stack or layer_views for the active technology "
+            f"{gf.get_technology().name!r}"
         )
 
     # Initialize simulation structures
@@ -261,31 +269,21 @@ def get_simulation_grating_coupler(
 
     # Iterate through each layer in the layer stack
     for level in layer_stack.layers.values():
-        layer = level.layer
-
-        # Determine layer index and tuple
-        if isinstance(layer, LogicalLayer):
-            layer_index = layer.layer
-            layer_tuple: tuple[int, int] = tuple(layer_index)  # type: ignore
-        elif isinstance(layer, DerivedLayer):
-            assert level.derived_layer is not None
-            layer_index = level.derived_layer.layer
-            layer_tuple = tuple(layer_index)  # type: ignore
-        else:
+        try:
+            layer_tuple = resolve_layer_tuple(level)
+        except (KeyError, TypeError, ValueError):
             warnings.warn(
-                f"Layer {layer!r} is neither LogicalLayer nor DerivedLayer. Skipping."
+                f"Layer {level.layer!r} cannot be resolved to a single GDS layer. "
+                "Skipping."
             )
             continue
 
-        # Normalize layer index
-        normalized_layer = int(get_layer(layer_index))  # type: ignore
-
         # Skip excluded layers
-        if normalized_layer in exclude_layers:
+        if layer_tuple in exclude_layer_tuples:
             continue
 
         # Skip layers without polygons
-        if normalized_layer not in polygons_per_layer:
+        if layer_tuple not in polygons_per_layer:
             continue
 
         # Get zmin and thickness
@@ -295,12 +293,12 @@ def get_simulation_grating_coupler(
 
         # Get material for the layer
         material_name_to_tidy3d = material_name_to_tidy3d or {}
-        material_name = layer_stack.get_layer_to_material().get(layer, "vacuum")
+        material_name = level.material or "vacuum"
         material_spec = material_name_to_tidy3d.get(material_name, material_name)
         medium = get_medium(spec=material_spec)
 
         # Get polygons for the current layer
-        polygons = polygons_per_layer[normalized_layer]
+        polygons = polygons_per_layer[layer_tuple]
         polygons = td.PolySlab.from_gds(
             gds_cell=component_extended_cell,
             gds_layer=layer_tuple[0],
@@ -429,7 +427,7 @@ def get_simulation_grating_coupler(
     waveguide_port_size = [size_x, size_y, size_z]
 
     xy_shifted = move_polar_rad_copy(
-        np.array(port.dcenter), angle=np.deg2rad(angle), length=port_waveguide_offset
+        np.array(port.center), angle=np.deg2rad(angle), length=port_waveguide_offset
     )
     waveguide_port_center = [xy_shifted[0], xy_shifted[1], (size_z) / 2]
 
@@ -456,7 +454,7 @@ def get_simulation_grating_coupler(
         )
 
     fiber_port = component_with_booleans.ports[fiber_port_name]
-    fiber_port_x = fiber_port.dcenter[0] + fiber_xoffset - component_with_booleans.x
+    fiber_port_x = fiber_port.center[0] + fiber_xoffset - component_with_booleans.x
 
     if not (-sim_size[0] / 2 <= fiber_port_x <= sim_size[0] / 2):
         xmin = float(np.round(-sim_size[0] / 2, 3))

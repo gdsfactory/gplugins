@@ -49,12 +49,13 @@ material_spec = {
 @gf.cell
 def geometry() -> Component:
     c = gf.Component()
-    cap = c << interdigital_capacitor()
+    cap = c << interdigital_capacitor(layer=LAYER.WG)
     # Add ports for marking capacitor terminals
     for port in cap.ports:
         c.add_port(name=f"bw_{port.name}", port=port)
     # Add simulation area layer around the layout
-    c.kdb_cell.shapes(LAYER.WAFER).insert(c.bbox().enlarged(50, 50))
+    (xmin, ymin), (xmax, ymax) = c.bbox
+    c.add_rectangle(LAYER.WAFER, xmin - 50, ymin - 50, xmax + 50, ymax + 50)
     return c
 
 

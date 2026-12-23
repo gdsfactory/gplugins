@@ -6,6 +6,8 @@ import gdsfactory as gf
 import klayout.db as pya
 from gdsfactory.component import Component
 
+from gplugins.klayout.utils import component_or_path_to_layout
+
 
 def check_width(
     gdspath: Path | Component | str,
@@ -21,12 +23,8 @@ def check_width(
         min_width: in um.
         dbu: database units (1000 um/nm).
     """
-    if isinstance(gdspath, str | Path):
-        gdspath = gf.import_gds(gdspath)
-
-    layout = gdspath.kcl
-    cell = gdspath.kdb_cell
-    region = pya.Region(cell.begin_shapes_rec(layout.layer(layer[0], layer[1])))
+    layout, cell = component_or_path_to_layout(gdspath)
+    region = pya.Region(cell.begin_shapes_rec(layout.layer(*layer)))
     # print(region)
     # print(min_width*1e3)
     return len(region.width_check(min_width * dbu))

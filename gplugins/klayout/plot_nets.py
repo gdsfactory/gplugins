@@ -96,19 +96,16 @@ def plot_nets(
 
 
 if __name__ == "__main__":
-    from gdsfactory.config import PATH as GPATH
-    from gdsfactory.samples.demo.lvs import pads_correct, pads_shorted
-
     from gplugins.common.config import PATH
     from gplugins.klayout.get_netlist import get_l2n
+    from gplugins.klayout.samples import pads_shorted
 
-    c = pads_correct()
     c = pads_shorted()
     c.show()
 
     gdspath = c.write_gds(PATH.extra / "pads.gds")
 
-    l2n = get_l2n(gdspath, klayout_tech_path=GPATH.klayout_lyt)
+    l2n = get_l2n(gdspath)
     path = PATH.extra / f"{c.name}.txt"
     l2n.write_l2n(str(path))
 

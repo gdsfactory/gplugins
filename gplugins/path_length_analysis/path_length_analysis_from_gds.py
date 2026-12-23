@@ -1,15 +1,17 @@
-# type: ignore
+from __future__ import annotations
+
 from collections.abc import Callable
+from typing import Any
 
 import gdsfactory as gf
-import kfactory as kf
 import matplotlib.pyplot as plt
 import numpy as np
 import shapely as sh
 import shapely.ops as ops
 from gdsfactory import logger
-from klayout.db import DPoint, Polygon
 from scipy.spatial import Voronoi, distance, voronoi_plot_2d
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import split, unary_union
 
 from gplugins.path_length_analysis.utils import (
     filter_points_by_std_distance,
@@ -27,6 +29,8 @@ def _check_midpoint_found(inner_points, outer_points, port_list) -> bool:
     This is necessary because sometimes the ordering of the points is not right
     and in that case the inner and outer points are mixed up.
     """
+    if len(outer_points) == 0 or len(inner_points) == 0:
+        return False
     coincident_points = False
     if (
         outer_points[0, 0] == inner_points[0, 0]
@@ -52,7 +56,7 @@ def _check_midpoint_found(inner_points, outer_points, port_list) -> bool:
     if coincident_points:
         # Make sure initial point is close to one of the ports (1 um away)
         for port in port_list:
-            if np.sqrt(np.sum(np.power(outer_points[0, :] - port.center, 2))) < 1e3:
+            if np.sqrt(np.sum(np.power(outer_points[0, :] - np.asarray(port.center), 2))) < 1.0:
                 return True
         return False
     else:
@@ -69,7 +73,7 @@ def centerline_voronoi_2_ports(
     This function uses Voronoi tessellation to find the centerline of a polygon.
 
     Args:
-        poly: The KLayout Polygon object representing the waveguide or structure.
+        poly: The shapely Polygon representing the waveguide or structure.
         port_list: List of two ports (gf.Port objects) corresponding to the start and end ports of the polygon.
         plot: If True, plots the Voronoi diagram and the centerline.
 
@@ -81,60 +85,47 @@ def centerline_voronoi_2_ports(
             "port_list must be a list of 2 ports, got: "
             f"{port_list} with length {len(port_list)}"
         )
-    port_list = [p.to_itype() for p in port_list]
-
-    # Simplify points that are too close to each other
-    r = gf.kdb.Region(poly)
-    r = r.smoothed(0.05, True)
-
-    # Get polygon points from klayout DPolygon and resample
-    points = np.array([(pt.x, pt.y) for pt in r[0].each_point_hull()])
+    points = np.asarray(poly.exterior.coords)[:-1]
     if len(points) < 3:
         raise ValueError(
             "The polygon must have at least 3 points to compute a centerline."
         )
-    # Ensure the polygon is closed by appending the first point to the end
-    # This ensures resampling for all edges later on
     points = np.vstack((points, points[0]))
     shapely_poly_original = sh.Polygon(points)
 
-    # Infer port widths to be 2x the distance between the port center and the nearest point on the polygon
-    # This is done such that port_positions is supported
     port_widths = []
     for port in port_list:
-        # Compute distances from each point to port center
         distances = distance.cdist([port.center], points)
-        # Find the minimum distance
         min_distance = np.min(distances)
         port_widths.append(min_distance * 2)
 
-    # Interpolate between the points to ensure enough sampling using Pchip interpolation
     interpolated_points = resample_polygon_points_w_interpolator(
         points, n_samples_coeff=2
     )
 
-    # Remove interpolated points that are too close to the ports
     for port, width in zip(port_list, port_widths):
         distances = distance.cdist([port.center], interpolated_points)
-        # Keep points that are at least half a width away from the port center
-        mask = distances[0] > (width - 1) / 2
+        mask = distances[0] > (width - 0.001) / 2
         interpolated_points = interpolated_points[mask]
 
-    # Use Voronoi to find the centerline
     voronoi = Voronoi(interpolated_points)
 
     if plot:
         voronoi_plot_2d(voronoi)
-        plt.gca().set_aspect("equal", adjustable="box")  # Force equilateral axes
+        plt.gca().set_aspect("equal", adjustable="box")
         plt.show()
 
-    # Filter Voronoi vertices to keep only those inside the original polygon
     centerline = np.array(
-        [v for v in voronoi.vertices if shapely_poly_original.contains(sh.Point(v))]
+        [
+            v
+            for v in voronoi.vertices
+            if shapely_poly_original.contains(Point(v))
+        ]
     )
 
-    # Add ports as start and end points
-    centerline = np.vstack((port_list[0].center, centerline, port_list[1].center))
+    centerline = np.vstack(
+        (np.asarray(port_list[0].center), centerline, np.asarray(port_list[1].center))
+    )
 
     # Consider points that are 3× the standard deviation away from the mean distance to be artifacts
     centerline = sort_points_nearest_neighbor(centerline, start_idx=0)
@@ -151,25 +142,19 @@ def centerline_voronoi_2_ports(
         centerline = centerline[:-1]  # Ensure even number of points
     centerline = (centerline[::2] + centerline[1::2]) / 2
 
-    # Filter again just in case
     centerline = np.array(
-        [v for v in centerline if shapely_poly_original.contains(sh.Point(v))]
+        [v for v in centerline if shapely_poly_original.contains(Point(v))]
     )
 
-    # Re-add ports as start and end points
-    centerline = np.vstack((port_list[0].center, centerline, port_list[1].center))
+    centerline = np.vstack(
+        (np.asarray(port_list[0].center), centerline, np.asarray(port_list[1].center))
+    )
     centerline = sort_points_nearest_neighbor(centerline)
 
-    # Resample the centerline to have a specific resolution for more robust curvature post-processing
-    # Use a fraction of the original number of samples to avoid oversampling
     centerline = resample_polygon_points_w_interpolator(
         centerline, n_samples_coeff=1 / 3
     )
-    # This is inefficient but works for now
     centerline = sort_points_nearest_neighbor(centerline)
-
-    # Convert to microns
-    centerline *= 1e-3
 
     return centerline
 
@@ -179,15 +164,9 @@ def centerline_single_poly_2_ports(poly, under_sampling, port_list) -> np.ndarra
 
     We assume that the ports are at min_x and max_x respectively.
     """
-    # Simplify points that are too close to each other
-    r = gf.kdb.Region(poly)
-    r = r.smoothed(0.05, True)
-
-    # Get polygon points from klayout DPolygon
-    xs = [pt.x for pt in r[0].each_point_hull()]
-    ys = [pt.y for pt in r[0].each_point_hull()]
-    # For some reason there always seems to be a roll by 1 needed
-    # to be closer to the right partition between inner and outer shell
+    exterior = np.asarray(poly.exterior.coords)[:-1]
+    xs = exterior[:, 0]
+    ys = exterior[:, 1]
     points = np.column_stack((xs, ys))
     points = np.roll(points, -1, axis=0)
 
@@ -344,7 +323,7 @@ def centerline_single_poly_2_ports(poly, under_sampling, port_list) -> np.ndarra
                 (np.reshape(interp_xs, (-1, 1)), np.reshape(interp_inner_y, (-1, 1)))
             )
 
-    centerline = np.mean([outer_points, inner_points], axis=0) * 1e-3
+    centerline = np.mean([outer_points, inner_points], axis=0)
 
     # ==== This is for debugging, keep until this is stable ====
     # plt.figure()
@@ -363,7 +342,7 @@ def centerline_single_poly_2_ports(poly, under_sampling, port_list) -> np.ndarra
 
 
 def extract_paths(
-    component: gf.Component | kf.DInstance,
+    component: gf.Component,
     layer: tuple[int, int] = (1, 0),
     plot: bool = False,
     filter_function: Callable | None = None,
@@ -414,11 +393,9 @@ def extract_paths(
         component = new_component
 
     if consider_ports is not None:
-        # Only ports in the specified list
         ports_list = [component.ports[port_name] for port_name in consider_ports]
     else:
-        # All ports
-        ports_list = component.ports
+        ports_list = list(component.ports)
 
     n_ports = len(ports_list)
     if n_ports == 0:
@@ -426,29 +403,27 @@ def extract_paths(
             "The specified component does not have ports - path length extraction will not work."
         )
 
-    # Perform over-under to merge all physically connected polygons
-    polygons = gf.functions.get_polygons(component, layers=(layer,), by="tuple")[layer]
-    r = gf.kdb.Region(polygons)
-    r = r.sized(0.05)
-    r = r.sized(-0.05)
-    simplified_component = gf.Component()
-    simplified_component.add_polygon(r, layer=layer)
-
-    polys = gf.functions.get_polygons(simplified_component, merge=True, by="tuple")[
-        layer
+    raw_polygons = component.get_polygons(
+        merge=True, by="tuple", layers=[layer]
+    ).get(layer, [])
+    shapely_polys = [
+        Polygon(walk).buffer(0) for walk in raw_polygons if len(walk) >= 3
+    ]
+    merged = unary_union(shapely_polys) if shapely_polys else Polygon()
+    polys = [
+        polygon
+        for polygon in getattr(merged, "geoms", [merged])
+        if polygon.geom_type == "Polygon" and not polygon.is_empty
     ]
 
     paths: dict[str, gf.Path] = dict()
 
     if len(polys) == 1:
-        # Single polygon - we need to act differently depending on the number
-        # of ports
-        poly = polys
+        poly = polys[0]
 
         if n_ports == 2:
-            # This is the simplest case - a straight or a bend
-
-            if poly[0].is_box():  # only 4 points, no undersampling
+            is_box = poly.equals(poly.envelope) and len(poly.exterior.coords) == 5
+            if is_box:
                 centerline = centerline_single_poly_2_ports(poly, 1, ports_list)
             else:
                 centerline = centerline_voronoi_2_ports(
@@ -461,51 +436,28 @@ def extract_paths(
             paths[f"{ports_list[0].name};{ports_list[1].name}"] = gf.Path(centerline)
 
         else:
-            # Single polygon and more than 2 ports - MMI
-
-            # What we will do: assume that the component is symmetric along
-            # the x axis, divide the single polygon into two, and use the
-            # logic for MultiPolygons
-
-            # Unfortunately klayout does not have an easy way to split, so
-            # we will use shapely to do it and then go back to klayout
-
-            y_val = (simplified_component.ymax + simplified_component.ymin) / 2
-            slice = sh.LineString(
+            y_val = (poly.bounds[1] + poly.bounds[3]) / 2
+            slice_line = LineString(
                 [
-                    [simplified_component.xmin, y_val],
-                    [simplified_component.xmax, y_val],
+                    [poly.bounds[0], y_val],
+                    [poly.bounds[2], y_val],
                 ]
             )
-
-            pts = [(pt.x * 1e-3, pt.y * 1e-3) for pt in poly[0].each_point_hull()]
-            poly = sh.Polygon(pts)
-            split_polys = ops.split(sh.Polygon(poly), slice)
-
-            polys = []
-            # Convert the resulting polygons into klayout regions
-            for poly in split_polys.geoms:
-                pts = []
-                for pt in poly.exterior.coords:
-                    pts.append(DPoint(pt[0] * 1e3, pt[1] * 1e3))
-                polys.append(Polygon(pts))
-
-            # Here polys is a list of length 2, so the code that follows will be executed
+            split_polys = split(poly, slice_line)
+            polys = [
+                polygon
+                for polygon in split_polys.geoms
+                if polygon.geom_type == "Polygon" and not polygon.is_empty
+            ]
 
     if len(polys) > 1:
-        # Multiple polygons - iterate through each one
-
         all_ports: list[gf.Port] = []
 
         for poly in polys:
-            # Need to check how many ports does that specific polygon contain
-
             ports_poly = [
                 port
                 for port in ports_list
-                if poly.sized(0.005).inside(
-                    DPoint(port.center[0], port.center[1]).to_itype(component.kcl.dbu)
-                )
+                if poly.buffer(0.005).covers(Point(port.center))
             ]
             if len(ports_poly) == 2:
                 # Each polygon has two ports - simple case
@@ -585,8 +537,8 @@ def extract_paths(
                         # Find the point closest to the center of the polygon
                         center = np.array(
                             [
-                                simplified_component.dcenter[0],
-                                simplified_component.dcenter[1],
+                                (poly.bounds[0] + poly.bounds[2]) / 2,
+                                (poly.bounds[1] + poly.bounds[3]) / 2,
                             ]
                         )
 
@@ -646,18 +598,15 @@ def extract_paths(
                         ev_paths[f"{port1};{port2}"] = gf.Path(evan_path)
 
     if plot:
-        points = gf.functions.get_polygons(
-            simplified_component, merge=True, by="tuple"
-        )[layer]
         plt.figure()
-        for chunk in points:
-            xs = [pt.x * 1e-3 for pt in chunk.each_point_hull()]
-            ys = [pt.y * 1e-3 for pt in chunk.each_point_hull()]
-            plt.plot(xs, ys, "x")
+        for polygon in shapely_polys:
+            coords = np.asarray(polygon.exterior.coords)
+            plt.plot(coords[:, 0], coords[:, 1], "x")
         for ports, centerline in paths.items():
+            points_array = np.asarray(centerline.points)
             plt.plot(
-                centerline.points[:, 0],
-                centerline.points[:, 1],
+                points_array[:, 0],
+                points_array[:, 1],
                 "x--",
                 label=f"Ports {ports}",
             )
@@ -666,18 +615,18 @@ def extract_paths(
         plt.xlabel("X-coordinate")
         plt.ylabel("Y-coordinate")
         plt.grid(True)
-        plt.gca().set_aspect("equal", adjustable="box")  # Force equilateral axes
+        plt.gca().set_aspect("equal", adjustable="box")
 
         if ev_paths is not None:
             plt.figure()
-            for chunk in points:
-                xs = [pt.x * 1e-3 for pt in chunk.each_point_hull()]
-                ys = [pt.y * 1e-3 for pt in chunk.each_point_hull()]
-                plt.plot(xs, ys, "x")
+            for polygon in shapely_polys:
+                coords = np.asarray(polygon.exterior.coords)
+                plt.plot(coords[:, 0], coords[:, 1], "x")
             for ports, centerline in ev_paths.items():
+                points_array = np.asarray(centerline.points)
                 plt.plot(
-                    centerline.points[:, 0],
-                    centerline.points[:, 1],
+                    points_array[:, 0],
+                    points_array[:, 1],
                     "--",
                     label=f"Ports {ports}",
                 )
@@ -686,7 +635,7 @@ def extract_paths(
             plt.xlabel("X-coordinate")
             plt.ylabel("Y-coordinate")
             plt.grid(True)
-            plt.gca().set_aspect("equal", adjustable="box")  # Force equilateral axes
+            plt.gca().set_aspect("equal", adjustable="box")
 
         plt.show()
 
@@ -702,13 +651,35 @@ def get_min_radius_and_length_path_dict(path_dict: dict) -> dict:
     return curv_and_len_dict
 
 
+def _path_curvature(path: gf.Path) -> tuple[np.ndarray, np.ndarray]:
+    """Return arc length and signed curvature along a path."""
+    points = np.asarray(path.points, dtype=float)
+    if len(points) < 3:
+        return np.zeros(len(points)), np.zeros(len(points))
+    s = np.concatenate(
+        ([0.0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1)))
+    )
+    dx = np.gradient(points[:, 0], s)
+    dy = np.gradient(points[:, 1], s)
+    ddx = np.gradient(dx, s)
+    ddy = np.gradient(dy, s)
+    speed_sq = dx * dx + dy * dy
+    with np.errstate(divide="ignore", invalid="ignore"):
+        curvature = np.where(
+            speed_sq > 0, (dx * ddy - dy * ddx) / speed_sq**1.5, 0.0
+        )
+    return s, curvature
+
+
 def get_min_radius_and_length(path: gf.Path) -> tuple[float, float]:
     """Get the minimum radius of curvature and the length of a path."""
-    _, K = path.curvature()
-    # Ignore the end points if possible as these may have artifacts
-    if len(K) > 3:
-        K = K[1:-1]
-    radius = 1 / K
+    _, curvature = _path_curvature(path)
+    if len(curvature) > 3:
+        curvature = curvature[1:-1]
+    nonzero = curvature[np.abs(curvature) > 0]
+    if len(nonzero) == 0:
+        return float("inf"), path.length()
+    radius = 1 / nonzero
     min_radius = np.nanmin(np.abs(radius))
     return min_radius, path.length()
 
@@ -720,10 +691,11 @@ def plot_curvature(path: gf.Path, rmax: int | float = 200) -> plt.Figure:
         path: Path object.
         rmax: Maximum radius of curvature to plot.
     """
-    s, K = path.curvature()
-    radius = 1 / K
+    s, curvature = _path_curvature(path)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        radius = np.where(curvature != 0, 1 / curvature, np.inf)
     valid_indices = (radius > -rmax) & (radius < rmax)
-    curvature2 = K[valid_indices]
+    curvature2 = curvature[valid_indices]
     s2 = s[valid_indices]
 
     smoothed_curvature = smoothed_savgol_filter(curvature2)
@@ -744,8 +716,9 @@ def plot_radius(path: gf.Path, rmax: float = 200) -> plt.Figure:
         path: Path object.
         rmax: Maximum radius of curvature to plot.
     """
-    s, K = path.curvature()
-    radius = 1 / K
+    s, curvature = _path_curvature(path)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        radius = np.where(curvature != 0, 1 / curvature, np.inf)
     valid_indices = (radius > -rmax) & (radius < rmax)
     radius2 = radius[valid_indices]
     s2 = s[valid_indices]

@@ -612,12 +612,31 @@ if __name__ == "__main__":
         layer=LAYER.VIAC,
     )
 
-    WAFER_STACK.layers["substrate"].material = "silicon"
-    WAFER_STACK.layers["substrate"].thickness = 1
-    WAFER_STACK.layers["substrate"].zmin = WAFER_STACK.layers["box"].zmin - 1
-    WAFER_STACK.layers["box"].material = "Oxide"
-    WAFER_STACK.layers["core"].material = "silicon"
-    WAFER_STACK = WAFER_STACK.z_offset(-1 * 0.22).invert_zaxis()
+    from gplugins.common.utils.layer_stack import (
+        replace_layer_level,
+        replace_layer_stack,
+    )
+
+    box_zmin = WAFER_STACK.layers["box"].zmin
+    levels = {name: WAFER_STACK.layers[name] for name in WAFER_STACK.layers.keys()}
+    replacement = {
+        "substrate": replace_layer_level(
+            WAFER_STACK.layers["substrate"],
+            material="silicon",
+            thickness=1,
+            zmin=box_zmin - 1,
+        ),
+        "box": replace_layer_level(WAFER_STACK.layers["box"], material="Oxide"),
+        "core": replace_layer_level(WAFER_STACK.layers["core"], material="silicon"),
+    }
+    shifted = {}
+    for name, level in {**levels, **replacement}.items():
+        zmin = level.zmin - 0.22
+        shifted[name] = replace_layer_level(
+            level,
+            zmin=-(zmin + level.thickness),
+        )
+    WAFER_STACK = replace_layer_stack(WAFER_STACK, add=shifted)
 
     write_sprocess(
         component=c,

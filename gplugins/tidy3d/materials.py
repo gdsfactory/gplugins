@@ -20,7 +20,7 @@ material_name_to_tidy3d = {
     "sin": _silicon_nitride_medium,
 }
 
-MaterialSpecTidy3d: TypeAlias = (
+MaterialSpecTidy3d: TypeAlias = (  # noqa: UP040 - pydantic v1 cannot validate TypeAliasType
     float
     | int
     | str

@@ -15,12 +15,12 @@ from pathlib import Path
 import gdsfactory as gf
 from gdsfactory import logger
 from gdsfactory.component import Component
-from gdsfactory.config import GDSDIR_TEMP
 from gdsfactory.pdk import get_layer_stack
 from gdsfactory.technology import LayerStack
 from gdsfactory.typings import ComponentSpec, PathType
 
 from gplugins.common.utils import port_symmetries
+from gplugins.common.config import PATH
 from gplugins.common.utils.get_sparameters_path import (
     get_sparameters_path_meep as get_sparameters_path,
 )
@@ -31,7 +31,7 @@ from gplugins.gmeep.write_sparameters_meep import (
 
 core_materials = multiprocessing.cpu_count()
 
-temp_dir_default = GDSDIR_TEMP / "temp"
+temp_dir_default = PATH.temp / "temp"
 
 
 def _python() -> str:
@@ -158,8 +158,7 @@ def write_sparameters_meep_mpi(
     filepath_json = tempfile.with_suffix(".json")
     logger.info(f"Write {filepath_json!r}")
 
-    layer_stack_json = layer_stack.json()
-    filepath_json.write_text(layer_stack_json)
+    layer_stack.to_json(filepath_json)
 
     parameters_file = tempfile.with_suffix(".pkl")
     with open(parameters_file, "wb") as outp:
@@ -173,16 +172,15 @@ def write_sparameters_meep_mpi(
     script_lines = [
         "import pathlib\n",
         "import pickle\n",
+        "import gdsfactory as gf\n",
         "from gplugins.gmeep import write_sparameters_meep\n\n",
-        "from gdsfactory.read import import_gds\n",
         "from gdsfactory.technology import LayerStack\n\n",
-        "from gdsfactory.config import CONF; CONF.pdk = CONF.pdk or 'generic'\n\n",
         "if __name__ == '__main__':\n",
         f"\twith open(\"{parameters_file}\", 'rb') as inp:\n",
         "\t\tparameters_dict = pickle.load(inp)\n\n",
-        f"\tcomponent = import_gds({str(component_file)!r})\n",
+        f"\tcomponent = gf.import_gds({str(component_file)!r})\n",
         f"\tfilepath_json = pathlib.Path({str(filepath_json)!r})\n",
-        "\tlayer_stack = LayerStack.parse_raw(filepath_json.read_text())\n",
+        "\tlayer_stack = LayerStack.from_json(filepath_json)\n",
         f"\twrite_sparameters_meep(component=component, overwrite={overwrite}, "
         f"layer_stack=layer_stack, filepath={str(filepath)!r},",
     ]

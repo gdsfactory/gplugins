@@ -17,14 +17,15 @@ from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
 from operator import itemgetter
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeAlias
+from typing import TYPE_CHECKING, Any
 
 import gdsfactory as gf
+from gdsfactory.pdk import get_layer_stack
 from gdsfactory.technology.layer_stack import LayerLevel
 
 logger = gf.logger
 
-MaterialProperties: TypeAlias = Mapping[str, Mapping[str, float]]
+type MaterialProperties = Mapping[str, Mapping[str, float]]
 
 DEFAULT_MATERIAL_PROPERTIES: dict[str, dict[str, float]] = {
     "vacuum": {"relative_permittivity": 1.0},
@@ -60,7 +61,7 @@ def _resolve_layer_stack(layer_stack: LayerStack | None) -> LayerStack:
     """
     if layer_stack is not None:
         return layer_stack
-    stack = gf.get_active_pdk().layer_stack
+    stack = get_layer_stack()
     if stack is None:
         raise ValueError(
             "No layer_stack given and the active PDK has none; pass a LayerStack."
@@ -108,38 +109,40 @@ if TYPE_CHECKING:
     from gdsfactory.technology import LayerStack
 
 
+def _layer_number_from_spec(layer: object) -> int | None:
+    if isinstance(layer, tuple | list) and layer:
+        return int(layer[0])
+    if hasattr(layer, "layer"):
+        inner = layer.layer
+        if isinstance(inner, tuple | list):
+            return int(inner[0]) if inner else None
+        if hasattr(inner, "layer"):
+            number = _layer_number_from_spec(inner)
+            if number is not None:
+                return number
+        try:
+            return int(gf.get_layer_tuple(inner)[0])
+        except (KeyError, TypeError, ValueError):
+            number = _layer_number_from_spec(inner)
+            if number is not None:
+                return number
+    try:
+        return int(gf.get_layer_tuple(layer)[0])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _get_layer_number_from_level(layer_level: LayerLevel) -> int | None:
     """Extract layer number from a LayerLevel's layer definition.
 
     Returns:
         The GDS layer number if available, else None.
     """
-    if hasattr(layer_level, "derived_layer") and layer_level.derived_layer is not None:
-        derived = layer_level.derived_layer
-        if hasattr(derived, "layer"):
-            inner = derived.layer
-            if hasattr(inner, "layer"):
-                val = inner.layer
-                if isinstance(val, tuple) and len(val) >= 1:
-                    return int(val[0])
-                return int(val)
-            if isinstance(inner, tuple) and len(inner) >= 1:
-                return int(inner[0])
-
-    layer = layer_level.layer
-    if isinstance(layer, tuple) and len(layer) >= 1:
-        return int(layer[0])
-    if hasattr(layer, "layer"):
-        inner = layer.layer
-        if isinstance(inner, tuple) and len(inner) >= 1:
-            return int(inner[0])
-        if hasattr(inner, "layer"):
-            val = inner.layer
-            if isinstance(val, tuple) and len(val) >= 1:
-                return int(val[0])
-            return int(val)
-        return int(inner)
-    return None
+    if getattr(layer_level, "derived_layer", None) is not None:
+        number = _layer_number_from_spec(layer_level.derived_layer)
+        if number is not None:
+            return number
+    return _layer_number_from_spec(layer_level.layer)
 
 
 def layer_stack_to_gds_mapping(
@@ -426,7 +429,7 @@ def object_names_to_materials(
             return layer_stack.layers[num_to_name[int(match.group(1))]]
         # Exact name first, then prefix match (longest names first so that
         # e.g. "Airbridge_Via_1" is not matched by "Airbridge")
-        for name in sorted(layer_stack.layers, key=len, reverse=True):
+        for name in sorted(layer_stack.layers.keys(), key=len, reverse=True):
             if obj_name == name or obj_name.startswith(f"{name}_"):
                 return layer_stack.layers[name]
         return None
@@ -539,9 +542,8 @@ class AEDTBase:
             Name of the created substrate object.
         """
         self.add_materials()
-        bounds = component.bbox()
-        x_min, y_min = bounds.p1.x, bounds.p1.y
-        dx, dy = bounds.p2.x - x_min, bounds.p2.y - y_min
+        (x_min, y_min), (x_max, y_max) = component.bbox
+        dx, dy = x_max - x_min, y_max - y_min
 
         substrate = self.modeler.create_box(
             origin=[x_min, y_min, -thickness],

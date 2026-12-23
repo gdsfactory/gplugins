@@ -1,7 +1,9 @@
 import pathlib
 from pathlib import Path
 
-from gdsfactory.typings import Floats, Tuple
+from typing import Tuple
+
+from gdsfactory.typings import Floats
 
 DEFAULT_OUTPUT_SETTINGS = """Plot{
   *--Density and Currents, etc
