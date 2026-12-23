@@ -173,7 +173,12 @@ def send_to_interconnect(
         if exclude_electrical:
             # Exclude if purely electrical
             with contextlib.suppress(Exception):
-                port_types = instances[instance].full["cross_section"].port_types
+                cross_section = instances[instance].full["cross_section"]
+                port_types = getattr(
+                    cross_section,
+                    "port_types",
+                    getattr(cross_section, "domain", None),
+                )
                 if ("electrical" in port_types) and ("optical" not in port_types):
                     excluded.append(instance)
                     continue

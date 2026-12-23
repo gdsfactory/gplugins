@@ -8,11 +8,11 @@ import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 from gdsfactory.components import straight
-from gdsfactory.config import PATH
 from scipy.interpolate import griddata
 
 from gplugins.gmeep import get_simulation
 from gplugins.gmeep.get_port_eigenmode import get_port_2Dx_eigenmode
+from gplugins.common.config import PATH
 from gplugins.modes import find_modes_waveguide, get_mode_solver_rib
 from gplugins.modes.types import Mode
 
@@ -128,7 +128,7 @@ def compare_mpb_lumerical(plot=False) -> None:
     # m1_MPB = MPB_eigenmode()
     """
     # Test data
-    filepath = PATH.module_path / "simulation" / "gmeep" / "test_data"
+    filepath = PATH.module / "gmeep" / "test_data"
 
     # MPB calculation
     # Load previously-computed waveguide results

@@ -18,8 +18,8 @@ import pickle
 
 import meep as mp
 import numpy as np
-from gdsfactory.config import PATH
 from gdsfactory.typings import CrossSectionSpec, PathType
+from gplugins.common.config import PATH
 from meep import mpb
 
 from gplugins.common.utils.disable_print import DisablePrint

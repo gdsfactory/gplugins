@@ -105,6 +105,8 @@ def component_with_derived_layers(
             output_layer = resolve_layer_tuple(first)
         for polygon in layer_polygons(component, layer):
             result.add_polygon(polygon, layer=output_layer)
+    for port in component.ports:
+        result.add_port(name=port.name, port=port)
     return result
 
 

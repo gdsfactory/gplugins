@@ -21,9 +21,10 @@ import meep as mp
 import numpy as np
 import yaml
 from gdsfactory import logger
-from gdsfactory.config import PATH
 from gdsfactory.serialization import clean_value_json, clean_value_name
 from gdsfactory.typings import PathType
+
+from gplugins.common.config import PATH
 
 from gplugins.gmeep.get_simulation_grating_fiber import (
     get_simulation_grating_fiber,
