@@ -3,11 +3,10 @@ from meshwell.polyprism import PolyPrism
 from typing import List, Dict, Literal
 from shapely.geometry import Polygon, MultiPolygon
 import math
-import kfactory as kf
 from gdsfactory.add_padding import add_padding_container, add_padding
 from functools import partial
 from gdsfactory.gpdk.layer_map import LAYER
-from gplugins.common.utils.geometry import region_to_shapely_polygons
+from gplugins.common.utils.geometry import layer_to_shapely_polygons
 
 
 def build_buffer_dict_from_layer_level(
@@ -17,16 +16,16 @@ def build_buffer_dict_from_layer_level(
     zmin = layer_level.zmin
     zmax = zmin + layer_level.thickness
 
-    # Priority 1: z_to_bias if available
-    if layer_level.z_to_bias is not None:
-        z_values, bias_values = layer_level.z_to_bias
+    z_to_bias = getattr(layer_level, "z_to_bias", None)
+    if z_to_bias is not None:
+        z_values, bias_values = z_to_bias
         return dict(zip(z_values, bias_values))
 
     # Priority 2: Handle sidewall angle
     if layer_level.sidewall_angle != 0.0:
         angle_rad = math.radians(layer_level.sidewall_angle)
         height = layer_level.thickness
-        width_to_z = layer_level.width_to_z
+        width_to_z = getattr(layer_level, "width_to_z", 0.0)
 
         # Calculate buffer change due to sidewall angle
         # Positive angle means outward sloping, negative means inward
@@ -67,18 +66,10 @@ def get_meshwell_prisms(
 
     # Iterate through each layer in the stack
     for layer_name, layer_level in layer_stack.layers.items():
-        # Get shapes for this layer from the component
-        region = layer_level.layer.get_shapes(component)
-
-        # Skip if no shapes found
-        if region.is_empty():
-            continue
-
-        # Convert kfactory Region to Shapely polygons
-        shapely_polygons = region_to_shapely_polygons(region)
-
-        # Skip if no valid polygons
-        if not shapely_polygons:
+        shapely_polygons = layer_to_shapely_polygons(
+            component, layer_level, round_tol=12, simplify_tol=0
+        )
+        if shapely_polygons.is_empty:
             continue
 
         # Build buffer dictionary from layer level properties

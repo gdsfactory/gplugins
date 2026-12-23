@@ -61,7 +61,9 @@ def polygons_to_shapely(
     if not shapely_polygons:
         return Polygon()
     merged = unary_union(shapely_polygons)
-    return merged.simplify(simplify_tol, preserve_topology=False)
+    if simplify_tol and simplify_tol > 0:
+        return merged.simplify(simplify_tol, preserve_topology=False)
+    return merged
 
 
 def layer_to_shapely_polygons(

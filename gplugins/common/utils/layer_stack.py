@@ -36,6 +36,15 @@ def replace_layer_level(level: LayerLevel, **updates: Any) -> LayerLevel:
     """Return a copy of a layer level with fields replaced."""
     kwargs = layer_level_kwargs(level)
     kwargs.update(updates)
+    for key in (
+        "name",
+        "material",
+        "derived_layer",
+        "info",
+        "background_exclude_layers",
+    ):
+        if kwargs.get(key) is None:
+            kwargs.pop(key, None)
     return LayerLevel(**kwargs)
 
 
@@ -69,6 +78,34 @@ def resolve_layer_tuple(layer: object) -> tuple[int, int]:
     ):
         return int(layer[0]), int(layer[1])
     return tuple(gf.get_layer_tuple(layer))
+
+
+def component_with_derived_layers(
+    component: gf.Component, layer_stack: LayerStack
+) -> gf.Component:
+    """Return a component holding each layer stack level on its output layer.
+
+    Evaluates logical and derived layer expressions like gdsfactory 10's helper,
+    and also handles levels declared with plain layer tuples.
+    """
+    result = gf.Component()
+    for level in layer_stack.layers.values():
+        layer = level.layer
+        derived_layer = getattr(level, "derived_layer", None)
+        if derived_layer is not None:
+            output_layer = resolve_layer_tuple(derived_layer)
+        elif isinstance(layer, LogicalLayer):
+            output_layer = resolve_layer_tuple(layer)
+        elif isinstance(layer, tuple | list):
+            output_layer = resolve_layer_tuple(layer)
+        else:
+            first = getattr(layer, "layer1", None)
+            if first is None:
+                continue
+            output_layer = resolve_layer_tuple(first)
+        for polygon in layer_polygons(component, layer):
+            result.add_polygon(polygon, layer=output_layer)
+    return result
 
 
 def layer_polygons(component: gf.Component, layer: object) -> list[Any]:

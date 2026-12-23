@@ -25,7 +25,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeAlias
 
 import gdsfactory as gf
-import klayout.db as kdb
+from shapely.geometry import Polygon
+from shapely.ops import unary_union
 
 if TYPE_CHECKING:
     from gdsfactory.component import Component
@@ -204,81 +205,101 @@ def prepare_comsol_layout(
 
     dbu = component.kcl.dbu
     region = _metal_region(component, layer)
-    if planes is not None and not region.is_empty():
+    if planes is not None and not region.is_empty:
         low_dbu, high_dbu = planes.snap(dbu)
-        outer = region.bbox()
+        low_um, high_um = low_dbu * dbu, high_dbu * dbu
+        minx, miny, maxx, maxy = region.bounds
         clip_box = (
-            kdb.Box(low_dbu, outer.bottom, high_dbu, outer.top)
+            Polygon(
+                [
+                    (low_um, miny),
+                    (high_um, miny),
+                    (high_um, maxy),
+                    (low_um, maxy),
+                ]
+            )
             if planes.axis == 0
-            else kdb.Box(outer.left, low_dbu, outer.right, high_dbu)
+            else Polygon(
+                [
+                    (minx, low_um),
+                    (maxx, low_um),
+                    (maxx, high_um),
+                    (minx, high_um),
+                ]
+            )
         )
-        region = region & kdb.Region(clip_box)
-        region.merge()
+        region = region.intersection(clip_box)
 
-    if region.is_empty():
+    if region.is_empty:
         where = " between the feed planes" if planes is not None else ""
         raise ValueError(
             f"Component {component.name!r} has no metal on layer "
             f"{gf.get_layer_tuple(layer)}{where} to extract"
         )
 
-    box = region.bbox()
+    xmin, ymin, xmax, ymax = region.bounds
     return ComsolLayout(
-        polygons=_polygons_from_shapes(region.each(), dbu),
+        polygons=_polygons_from_shapes(region),
         feed_ports=ports,
-        bbox=ComsolBoundingBox(
-            xmin=box.left * dbu,
-            ymin=box.bottom * dbu,
-            xmax=box.right * dbu,
-            ymax=box.top * dbu,
-        ),
+        bbox=ComsolBoundingBox(xmin=xmin, ymin=ymin, xmax=xmax, ymax=ymax),
     )
 
 
-def _metal_region(component: Component, layer: LayerSpec) -> kdb.Region:
+def _metal_region(component: Component, layer: LayerSpec) -> Polygon:
     """Return the merged geometry of ``layer``, hierarchy flattened.
 
     Returns:
-        The merged region, in database units.
+        The merged shapely geometry in µm.
     """
     spec = gf.get_layer_tuple(layer)
-    region = kdb.Region(component.begin_shapes_rec(component.kcl.layer(*spec)))
-    region.merge()
-    return region
+    polygons = [
+        Polygon(walk).buffer(0)
+        for walk in component.get_polygons(merge=False, by="tuple", layers=[spec]).get(
+            spec, []
+        )
+        if len(walk) >= 3
+    ]
+    if not polygons:
+        return Polygon()
+    return unary_union(polygons)
 
 
-def _polygons_from_shapes(
-    shapes: Iterable[kdb.Polygon], dbu: float
-) -> tuple[ComsolPolygon, ...]:
-    """Convert KLayout polygons to µm :class:`ComsolPolygon` values.
+def _polygonal_parts(geometry: object) -> list[Polygon]:
+    if geometry.geom_type == "Polygon":
+        return [geometry]
+    if geometry.geom_type in ("MultiPolygon", "GeometryCollection"):
+        return [part for item in geometry.geoms for part in _polygonal_parts(item)]
+    return []
+
+
+def _polygons_from_shapes(geometry: object) -> tuple[ComsolPolygon, ...]:
+    """Convert shapely polygons to µm :class:`ComsolPolygon` values.
 
     Returns:
-        One :class:`ComsolPolygon` per shape, holes preserved.
+        One :class:`ComsolPolygon` per polygon, holes preserved.
     """
     return tuple(
         ComsolPolygon(
             outline=tuple(
-                (point.x * dbu, point.y * dbu) for point in shape.each_point_hull()
+                (float(x), float(y)) for x, y in list(polygon.exterior.coords)[:-1]
             ),
             holes=tuple(
-                tuple(
-                    (point.x * dbu, point.y * dbu)
-                    for point in shape.each_point_hole(hole)
-                )
-                for hole in range(shape.holes())
+                tuple((float(x), float(y)) for x, y in list(ring.coords)[:-1])
+                for ring in polygon.interiors
             ),
         )
-        for shape in shapes
+        for polygon in _polygonal_parts(geometry)
     )
 
 
-def _axial_bounds(box: kdb.Box, axis: int) -> tuple[int, int]:
-    """Return the low and high extent of a box along the crop axis.
+def _axial_bounds(bounds: tuple[float, float, float, float], axis: int) -> tuple[float, float]:
+    """Return the low and high extent of a bounding box along the crop axis.
 
     Returns:
-        The box extents in database units along ``axis``.
+        The box extents in µm along ``axis``.
     """
-    return (box.left, box.right) if axis == 0 else (box.bottom, box.top)
+    xmin, ymin, xmax, ymax = bounds
+    return (xmin, xmax) if axis == 0 else (ymin, ymax)
 
 
 def _axis_of_orientation(orientation: float) -> int:
@@ -375,12 +396,17 @@ def validate_crop_containment(
         ValueError: If geometry extends beyond a plane or the gaps do not span
             both planes.
     """
-    low_dbu, high_dbu = planes.snap(component.kcl.dbu)
+    dbu = component.kcl.dbu
+    low_dbu, high_dbu = planes.snap(dbu)
+    low_plane, high_plane = low_dbu * dbu, high_dbu * dbu
     for layer in layers:
         spec = gf.get_layer_tuple(layer)
         for shape in component.get_polygons(by="tuple", layers=[spec]).get(spec, []):
-            low, high = _axial_bounds(shape.bbox(), planes.axis)
-            if low < low_dbu or high > high_dbu:
+            xs = [point[0] for point in shape]
+            ys = [point[1] for point in shape]
+            bounds = (min(xs), min(ys), max(xs), max(ys))
+            low, high = _axial_bounds(bounds, planes.axis)
+            if low < low_plane or high > high_plane:
                 raise ValueError(
                     "crop_to_feed_ports would cut component geometry: "
                     f"{spec} extends beyond the feed planes at "
@@ -394,10 +420,11 @@ def validate_crop_containment(
     gap_shapes = component.get_polygons(by="tuple", layers=[spec]).get(spec, [])
     if not gap_shapes:
         raise ValueError("crop_to_feed_ports requires gaps at both feed planes")
-    gaps = kdb.Region()
-    gaps.insert(gap_shapes)
-    low, high = _axial_bounds(gaps.bbox(), planes.axis)
-    if low > low_dbu or high < high_dbu:
+    gaps = unary_union(
+        [Polygon(shape).buffer(0) for shape in gap_shapes if len(shape) >= 3]
+    )
+    low, high = _axial_bounds(gaps.bounds, planes.axis)
+    if low > low_plane or high < high_plane:
         raise ValueError(
             "crop_to_feed_ports requires the gaps to reach both feed "
             f"planes at [{planes.low}, {planes.high}] µm, otherwise the cropped "

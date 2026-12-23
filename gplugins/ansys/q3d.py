@@ -313,7 +313,7 @@ def _get_level(layer_stack: LayerStack, name: str) -> LayerLevel:
     """
     if name not in layer_stack.layers:
         raise ValueError(
-            f"Layer stack has no level {name!r}; available: {sorted(layer_stack.layers)}"
+            f"Layer stack has no level {name!r}; available: {sorted(layer_stack.layers.keys())}"
         )
     level = layer_stack.layers[name]
     if not level.thickness or level.material is None:

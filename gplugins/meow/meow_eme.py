@@ -11,15 +11,16 @@ import pandas as pd
 import sax
 import yaml
 from gdsfactory import Component, logger
-from gdsfactory.config import PATH
-from gdsfactory.pdk import get_active_pdk, get_layer_stack
+from gdsfactory.pdk import get_layer_stack
 from gdsfactory.technology import DerivedLayer, LayerStack
 from gdsfactory.typings import LayerSpec, PathType
 from tqdm.auto import tqdm
 
+from gplugins.common.config import PATH
 from gplugins.common.utils.get_sparameters_path import (
     get_sparameters_path_meow as get_sparameters_path,
 )
+from gplugins.common.utils.layer_stack import replace_layer_stack
 
 
 def list_unique_layer_stack_z(
@@ -94,6 +95,22 @@ def _compute_s_matrix(modes_per_cell, cells):
     port_map = {f"{p}@{m}": v for (p, m), v in desired_port_map.items()}
 
     return cast(sax.SDenseMM, (S, port_map))
+
+
+def _extrude_gds(component: Component, extrusions: dict) -> list:
+    """Extrude gdsfactory 10 component polygons with meow's extrusion rules."""
+    structures = []
+    for layer, polygons in component.get_polygons(by="tuple").items():
+        rules = extrusions.get(layer)
+        if not rules:
+            continue
+        for polygon in polygons:
+            points = np.asarray(polygon)
+            if len(points) < 3:
+                continue
+            for rule in rules:
+                structures.append(rule(points))
+    return structures
 
 
 class MEOW:
@@ -202,7 +219,7 @@ class MEOW:
         )
         z_min, z_max = min(z_min, z_max) + 1e-10, max(z_min, z_max) - 1e-10
         x_min, x_max = min(x_min, x_max) + 1e-10, max(x_min, x_max) - 1e-10
-        layer_stack = layer_stack.model_copy()
+        layer_stack = replace_layer_stack(layer_stack)
         ys = list_unique_layer_stack_z(layer_stack)
         y_min, y_max = np.min(ys) + 1e-10, np.max(ys) - 1e-10
 
@@ -228,7 +245,7 @@ class MEOW:
             component, layer_stack
         )
         self.extrusion_rules = self.layer_stack_to_extrusion()
-        self.structs = mw.extrude_gds(self.component, self.extrusion_rules)
+        self.structs = _extrude_gds(self.component, self.extrusion_rules)
         self.cells = self.create_cells()
         self.env = mw.Environment(wl=self.wavelength, T=self.temperature)
         self.css = [
@@ -273,14 +290,23 @@ class MEOW:
         """Converts a gdsfactory material into a MEOW material."""
         wavelengths = wavelengths or np.linspace(1.5, 1.6, 101)
         color = color or (0.9, 0.9, 0.9, 0.9)
-        PDK = get_active_pdk()
-        ns = PDK.materials_index[material_name](wavelengths)
-        if ns.dtype in [np.float64, np.float32]:
-            nr = ns
-            ni = np.zeros_like(ns)
+        tech = gf.get_technology()
+        material = tech.materials.get(material_name) or tech.materials.get(
+            material_name.lower()
+        )
+        if material is None:
+            raise KeyError(
+                f"Material {material_name!r} is not in technology materials "
+                f"{sorted(tech.materials)}"
+            )
+        material_wavelengths = np.asarray(material.wavelengths)
+        refractive_indices = np.asarray(material.refractive_indices)
+        if np.iscomplexobj(refractive_indices):
+            nr = np.interp(wavelengths, material_wavelengths, refractive_indices.real)
+            ni = np.interp(wavelengths, material_wavelengths, refractive_indices.imag)
         else:
-            nr = np.real(ns)
-            ni = np.imag(ns)
+            nr = np.interp(wavelengths, material_wavelengths, refractive_indices)
+            ni = np.zeros_like(nr)
         df = pd.DataFrame({"wl": wavelengths, "nr": nr, "ni": ni})
         return mw.SampledMaterial.from_df(
             material_name,

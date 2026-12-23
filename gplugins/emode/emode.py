@@ -158,7 +158,7 @@ def get_shapes_from_layer_stack(
         section = next(
             (
                 s
-                for s in xs.sections
+                for s in xs.get_sections()
                 if level_layer is not None and _layer_tuple(s.layer) == level_layer
             ),
             None,
@@ -209,21 +209,26 @@ if __name__ == "__main__":
     # Silicon-on-insulator rib waveguide example.
     # Requires a local EMode installation and license.
     from gdsfactory.gpdk import LAYER_STACK
-
-    layer_stack = LayerStack(
-        layers={
-            k: LAYER_STACK.layers[k].model_copy()
-            for k in ("core", "clad", "slab90", "box")
-        }
+    from gplugins.common.utils.layer_stack import (
+        replace_layer_level,
+        replace_layer_stack,
     )
-    layer_stack.layers["core"].thickness = 0.22
-    layer_stack.layers["core"].zmin = 0.0
-    layer_stack.layers["slab90"].thickness = 0.09
-    layer_stack.layers["slab90"].zmin = 0.0
-    layer_stack.layers["box"].thickness = 1.5
-    layer_stack.layers["box"].zmin = -1.5
-    layer_stack.layers["clad"].thickness = 1.5
-    layer_stack.layers["clad"].zmin = 0.0
+
+    updates = {
+        "core": {"thickness": 0.22, "zmin": 0.0},
+        "slab90": {"thickness": 0.09, "zmin": 0.0},
+        "box": {"thickness": 1.5, "zmin": -1.5},
+        "clad": {"thickness": 1.5, "zmin": 0.0},
+    }
+    layer_stack = replace_layer_stack(
+        LayerStack(
+            layers={k: LAYER_STACK.layers[k] for k in ("core", "clad", "slab90", "box")}
+        ),
+        add={
+            name: replace_layer_level(LAYER_STACK.layers[name], **changes)
+            for name, changes in updates.items()
+        },
+    )
 
     em = EMode()
     em.build_waveguide(

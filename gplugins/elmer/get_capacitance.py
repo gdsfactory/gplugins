@@ -29,6 +29,10 @@ from gplugins.common.utils.async_helpers import (
 from gplugins.common.utils.get_component_with_net_layers import (
     get_component_with_net_layers,
 )
+from gplugins.common.utils.layer_stack import (
+    replace_layer_level,
+    replace_layer_stack,
+)
 from gplugins.meshwell.get_meshwell_3D import get_meshwell_prisms
 
 ELECTROSTATIC_SIF = "electrostatic.sif"
@@ -178,11 +182,11 @@ def _material_of_physical_name(
 def _merge_port_layer_polygons(
     component: gf.Component, port_names: Sequence[str]
 ) -> gf.Component:
-    for port_layer in {component.ports[name].layer for name in port_names}:
-        polygons = component.get_polygons(merge=True, layers=[port_layer]).get(
-            port_layer, []
-        )
-        component = component.remove_layers(layers=[port_layer], recursive=False)
+    for port_layer in {tuple(component.ports[name].layer) for name in port_names}:
+        polygons = component.get_polygons(
+            merge=True, by="tuple", layers=[port_layer]
+        ).get(port_layer, [])
+        component.remove_layers(layers=[port_layer], recursive=False)
         for polygon in polygons:
             component.add_polygon(polygon, layer=port_layer)
     return component
@@ -222,7 +226,7 @@ def _split_mesh_terminals(
     surface_groups = [group for group in groups if group.dim == 2]
 
     aliases: dict[str, str] = {}
-    for layer_name in layer_stack.layers:
+    for layer_name in layer_stack.layers.keys():
         for candidate in (
             layer_name,
             *(f"{layer_name}{PORT_DELIMITER}{port}" for port in port_names),
@@ -240,7 +244,7 @@ def _split_mesh_terminals(
     port_volume_names: dict[str, set[str]] = {
         port_name: set() for port_name in port_names
     }
-    for layer_name in layer_stack.layers:
+    for layer_name in layer_stack.layers.keys():
         for port_name in port_names:
             split_name = f"{layer_name}{PORT_DELIMITER}{port_name}"
             split_name_to_layer[split_name] = layer_name
@@ -626,9 +630,13 @@ def run_capacitive_simulation_elmer(
         else:
             # Work on copies so that neither the component nor the layer stack
             # of the caller are modified by the per-terminal layer splitting.
-            mesh_layer_stack = layer_stack.model_copy(deep=True)
-            for layer_name, layer_level in mesh_layer_stack.layers.items():
-                layer_level.name = layer_name
+            mesh_layer_stack = replace_layer_stack(
+                layer_stack,
+                add={
+                    layer_name: replace_layer_level(layer_level, name=layer_name)
+                    for layer_name, layer_level in layer_stack.layers.items()
+                },
+            )
             mesh_component = component.dup()
             mesh_component.flatten()
             mesh_component = _merge_port_layer_polygons(mesh_component, port_names)

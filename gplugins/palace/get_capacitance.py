@@ -10,9 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from pydantic.utils import deep_update
 from gdsfactory.typings import Ports
-from kfactory import kdb
 import gdsfactory as gf
 import gmsh
 from gdsfactory.gpdk import LAYER_STACK
@@ -30,7 +28,6 @@ from gplugins.common.utils.get_component_with_net_layers import (
     compare_layerlevel_and_port_layers,
     get_component_with_net_layers,
 )
-from gdsfactory.config import home
 from gplugins.meshwell.get_meshwell_3D import get_meshwell_prisms
 from meshwell.cad import cad
 from meshwell.mesh import mesh
@@ -38,6 +35,17 @@ from gdsfactory import logger
 
 ELECTROSTATIC_JSON = "electrostatic.json"
 ELECTROSTATIC_TEMPLATE = Path(__file__).parent / ELECTROSTATIC_JSON
+
+
+def _deep_update(base: Mapping[str, Any], updates: Mapping[str, Any]) -> dict[str, Any]:
+    """Recursively merge ``updates`` into a copy of ``base``."""
+    result = dict(base)
+    for key, value in updates.items():
+        if isinstance(value, Mapping) and isinstance(result.get(key), Mapping):
+            result[key] = _deep_update(result[key], value)
+        else:
+            result[key] = value
+    return result
 
 
 def _generate_json(
@@ -125,7 +133,9 @@ def _generate_json(
     # ]
 
     if solver_config is not None:
-        palace_json_data["Solver"] = deep_update(palace_json_data["Solver"], solver_config)
+        palace_json_data["Solver"] = _deep_update(
+            palace_json_data["Solver"], solver_config
+        )
     palace_json_data["Solver"]["Electrostatic"]["Save"] = len(signals)
 
     with open(simulation_folder / f"{name}.json", "w", encoding="utf-8") as fp:
@@ -284,9 +294,9 @@ def run_capacitive_simulation_palace(
 
     port_delimiter = "@"  # won't cause trouble unlike #
     boundary_delimiter = "boundary"
+    filename = component.name + ".msh"
     if mesh_file:
         shutil.copyfile(str(mesh_file), str(simulation_folder / filename))
-        filename = component.name + ".msh"
     else:
         # Generate a version of the component where layers are split according to ports they touch
         if component.ports:
