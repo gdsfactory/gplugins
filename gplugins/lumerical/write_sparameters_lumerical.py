@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import shutil
 import time
 from typing import TYPE_CHECKING, cast
@@ -10,7 +11,6 @@ import gdsfactory as gf
 import numpy as np
 import yaml
 from gdsfactory import logger
-from gdsfactory.config import __version__
 from gdsfactory.gpdk.simulation_settings import (
     SIMULATION_SETTINGS_LUMERICAL_FDTD,
     SimulationSettingsLumericalFdtd,
@@ -18,10 +18,13 @@ from gdsfactory.gpdk.simulation_settings import (
 from gdsfactory.pdk import get_layer_stack
 from gdsfactory.technology import LayerStack
 from gdsfactory.technology.layer_stack import DerivedLayer, LogicalLayer
-from gdsfactory.typings import LayerEnum
 
 from gplugins.common.utils.get_sparameters_path import (
     get_sparameters_path_lumerical as get_sparameters_path,
+)
+from gplugins.common.utils.layer_stack import (
+    component_with_derived_layers,
+    resolve_layer_tuple,
 )
 
 if TYPE_CHECKING:
@@ -59,19 +62,19 @@ def _get_component_with_background_layers(
     """Materialize LayerStack background layers for simulation export.
 
     Background layers occupy the component bounding box minus their declared
-    source-layer exclusions. ``get_component_with_derived_layers`` evaluates
+    source-layer exclusions. ``component_with_derived_layers`` evaluates
     derived layers but does not apply this background-layer semantics.
     """
-    component_with_derived_layers = layer_stack.get_component_with_derived_layers(
-        component
-    )
+    if hasattr(layer_stack, "get_component_with_derived_layers"):
+        derived_component = layer_stack.get_component_with_derived_layers(component)
+    else:
+        derived_component = component_with_derived_layers(component, layer_stack)
     if not any(
         getattr(level, "background", False) for level in layer_stack.layers.values()
     ):
-        return component_with_derived_layers
+        return derived_component
 
-    from kfactory import kdb
-
+    (xmin, ymin), (xmax, ymax) = component.bbox
     for level in layer_stack.layers.values():
         if not getattr(level, "background", False):
             continue
@@ -89,18 +92,44 @@ def _get_component_with_background_layers(
                 f"Layer {layer!r} is not a DerivedLayer, LogicalLayer, or tuple"
             )
 
-        background = kdb.Region(component.kdb_cell.bbox())
+        background = gf.Component()
+        background.add_rectangle(target_layer, xmin, ymin, xmax, ymax)
         for excluded_layer in getattr(level, "background_exclude_layers", ()):
             excluded_layer_tuple = gf.get_layer_tuple(excluded_layer)
-            excluded_layer_index = component.kcl.layer(*excluded_layer_tuple)
-            background -= kdb.Region(
-                component.kdb_cell.begin_shapes_rec(excluded_layer_index)
-            )
+            excluded = gf.Component()
+            for polygon in component.get_polygons(
+                merge=True, by="tuple", layers=[excluded_layer_tuple]
+            ).get(excluded_layer_tuple, []):
+                excluded.add_polygon(polygon, layer=excluded_layer_tuple)
+            if excluded.get_polygons(by="tuple"):
+                background = gf.boolean(
+                    background,
+                    excluded,
+                    operation="not",
+                    layer=target_layer,
+                    layer1=target_layer,
+                    layer2=excluded_layer_tuple,
+                )
 
-        component_with_derived_layers.remove_layers([target_layer])
-        component_with_derived_layers.add_polygon(background, layer=target_layer)
+        derived_component.remove_layers([target_layer])
+        for polygon in background.get_polygons(
+            merge=True, by="tuple", layers=[target_layer]
+        ).get(target_layer, []):
+            derived_component.add_polygon(polygon, layer=target_layer)
 
-    return component_with_derived_layers
+    return derived_component
+
+
+def _level_layer_tuple(level: object) -> tuple[int, int]:
+    layer = level.layer
+    if isinstance(layer, LogicalLayer):
+        return gf.get_layer_tuple(layer.layer)
+    if isinstance(layer, DerivedLayer):
+        assert level.derived_layer is not None
+        return gf.get_layer_tuple(level.derived_layer.layer)
+    if isinstance(layer, tuple | list):
+        return resolve_layer_tuple(layer)
+    raise ValueError(f"Layer {layer!r} is not a DerivedLayer, LogicalLayer, or tuple")
 
 
 def set_material(session, structure: str, material: MaterialSpec) -> None:
@@ -271,20 +300,17 @@ def write_sparameters_lumerical(
     """
     layer_stack = layer_stack or get_layer_stack()
     component = component
-    sim_settings = dict(simulation_settings)
+    sim_settings = dataclasses.asdict(simulation_settings)
 
     xmargin_left = xmargin_left or xmargin
     xmargin_right = xmargin_right or xmargin
     ymargin_top = ymargin_top or ymargin
     ymargin_bot = ymargin_bot or ymargin
 
-    layer_to_zmin = layer_stack.get_layer_to_zmin()
-    layer_to_material = layer_stack.get_layer_to_material()
-
-    if hasattr(component.info, "simulation_settings"):
-        sim_settings |= component.info.simulation_settings
+    if "simulation_settings" in component.info:
+        sim_settings |= component.info["simulation_settings"]
         logger.info(
-            f"Updating {component.name!r} sim settings {component.simulation_settings}"
+            f"Updating {component.name!r} sim settings {component.info['simulation_settings']}"
         )
     for setting in settings:
         if setting not in sim_settings:
@@ -306,8 +332,8 @@ def write_sparameters_lumerical(
     if not ports:
         raise ValueError(f"{component.name!r} does not have any optical ports")
 
-    component_extended_beyond_pml = gf.components.extension.extend_ports(
-        component=component_extended, length=ss.port_extension
+    component_extended_beyond_pml = gf.components.extend_ports(
+        component_extended, length=ss.port_extension
     )
     component_extended_beyond_pml = component_extended_beyond_pml.copy()
     component_extended_beyond_pml.flatten()
@@ -342,41 +368,23 @@ def write_sparameters_lumerical(
     index_to_thickness = {}
     index_to_zmin = {}
     for level in layer_stack.layers.values():
-        layer = level.layer
-
-        if isinstance(layer, LogicalLayer):
-            assert isinstance(layer.layer, tuple | LayerEnum)
-            layer_tuple = cast(tuple[int, int], tuple(layer.layer))
-        elif isinstance(layer, DerivedLayer):
-            assert level.derived_layer is not None
-            assert isinstance(level.derived_layer.layer, tuple | LayerEnum)
-            layer_tuple = cast(tuple[int, int], tuple(level.derived_layer.layer))
-        elif isinstance(layer, tuple):
-            # Handle plain tuple layers directly
-            layer_tuple = cast(tuple[int, int], layer)
-        else:
-            raise ValueError(
-                f"Layer {layer!r} is not a DerivedLayer, LogicalLayer, or tuple"
-            )
-
-        layer_index = int(gf.get_layer(layer_tuple))
-
-        index_to_thickness[layer_index] = level.thickness
-        index_to_zmin[layer_index] = level.zmin
+        layer_tuple = _level_layer_tuple(level)
+        index_to_thickness[layer_tuple] = level.thickness
+        index_to_zmin[layer_tuple] = level.zmin
 
     layers_thickness = [
-        index_to_thickness[gf.get_layer(layer)]
+        index_to_thickness[tuple(layer)]
         for layer in component_with_booleans.layers
-        if gf.get_layer(layer) in index_to_thickness
+        if tuple(layer) in index_to_thickness
     ]
     if not layers_thickness:
         raise ValueError(
             f"no layers for component {component.layers}in layer stack {layer_stack}"
         )
     layers_zmin = [
-        index_to_zmin[gf.get_layer(layer)]
+        index_to_zmin[tuple(layer)]
         for layer in component_with_booleans.layers
-        if gf.get_layer(layer) in index_to_zmin
+        if tuple(layer) in index_to_zmin
     ]
     component_thickness = max(layers_thickness)
     component_zmin = min(layers_zmin)
@@ -392,7 +400,7 @@ def write_sparameters_lumerical(
     sim_settings = dict(
         simulation_settings=sim_settings,
         component=component.to_dict(),
-        version=__version__,
+        version=gf.__version__,
     )
 
     logger.info(
@@ -458,46 +466,31 @@ def write_sparameters_lumerical(
     )
 
     exclude_layers = exclude_layers or []
-    polygons_per_layer = component_extended_beyond_pml.get_polygons_points(merge=True)
+    polygons_per_layer = component_extended_beyond_pml.get_polygons_points(
+        merge=True, by="tuple"
+    )
 
     for level in layer_stack.layers.values():
-        layer = level.layer
-
-        if isinstance(layer, LogicalLayer):
-            layer_tuple = gf.get_layer_tuple(layer.layer)
-        elif isinstance(layer, DerivedLayer):
-            layer_tuple = gf.get_layer_tuple(level.derived_layer.layer)
-        elif isinstance(layer, tuple):
-            # Handle plain tuple layers directly
-            layer_tuple = layer
-        else:
-            raise ValueError(
-                f"Layer {layer!r} is not a DerivedLayer, LogicalLayer, or tuple"
-            )
-
-        layer_index = int(gf.get_layer(layer_tuple))
+        layer_tuple = _level_layer_tuple(level)
+        layer_index = layer_tuple[0]
 
         if layer_index in exclude_layers:
             continue
 
-        if layer_index not in polygons_per_layer:
+        if layer_tuple not in polygons_per_layer:
             continue
 
         zmin = level.zmin
 
         if zmin is not None:
             thickness = level.thickness
-            material_name = layer_to_material[layer]
+            material_name = level.material
             if material_name not in material_name_to_lumerical:
                 raise ValueError(
                     f"{material_name!r} not in {list(material_name_to_lumerical.keys())}"
                 )
             material = material_name_to_lumerical[material_name]
 
-            if layer not in layer_to_zmin:
-                raise ValueError(f"{layer} not in {list(layer_to_zmin.keys())}")
-
-            zmin = layer_to_zmin[layer]
             zmax = zmin + thickness
             z = (zmax + zmin) / 2
 
@@ -511,10 +504,10 @@ def write_sparameters_lumerical(
             )
 
     for i, port in enumerate(ports):
-        port_layer_index = gf.get_layer(port.layer)
-        zmin = index_to_zmin.get(port_layer_index, component_zmin)
-        thickness = index_to_thickness.get(port_layer_index, component_thickness)
-        if port_layer_index not in index_to_thickness:
+        port_layer = tuple(port.layer)
+        zmin = index_to_zmin.get(port_layer, component_zmin)
+        thickness = index_to_thickness.get(port_layer, component_thickness)
+        if port_layer not in index_to_thickness:
             logger.warning(
                 "Port %r is on a layer not defined in the layer stack; using the "
                 "component vertical extent for its mode port",
@@ -540,21 +533,21 @@ def write_sparameters_lumerical(
             direction = "Backward"
             injection_axis = "x-axis"
             dxp = 0
-            dyp = 2 * ss.port_margin + port.dwidth
+            dyp = 2 * ss.port_margin + port.width
         elif 45 < deg < 90 + 45:
             direction = "Backward"
             injection_axis = "y-axis"
-            dxp = 2 * ss.port_margin + port.dwidth
+            dxp = 2 * ss.port_margin + port.width
             dyp = 0
         elif 90 + 45 < deg < 180 + 45:
             direction = "Forward"
             injection_axis = "x-axis"
             dxp = 0
-            dyp = 2 * ss.port_margin + port.dwidth
+            dyp = 2 * ss.port_margin + port.width
         elif 180 + 45 < deg < 180 + 45 + 90:
             direction = "Forward"
             injection_axis = "y-axis"
-            dxp = 2 * ss.port_margin + port.dwidth
+            dxp = 2 * ss.port_margin + port.width
             dyp = 0
 
         else:

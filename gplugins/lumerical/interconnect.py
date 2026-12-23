@@ -12,7 +12,8 @@ from collections import OrderedDict
 
 import numpy as np
 from gdsfactory import Component
-from gdsfactory.config import PATH
+
+from gplugins.common.config import PATH
 
 c = 2.9979e8
 pi = np.pi
