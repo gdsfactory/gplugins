@@ -3,8 +3,8 @@ from __future__ import annotations
 import gdsfactory as gf
 import numpy as np
 import pytest
-from gplugins.common.config import PATH
 
+from gplugins.common.config import PATH
 from gplugins.klayout.get_density import (
     calculate_density,
     density_data_to_meshgrid,

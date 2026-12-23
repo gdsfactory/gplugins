@@ -1373,6 +1373,7 @@ comsol = [
     { name = "shapely" },
 ]
 dev = [
+    { name = "gmsh" },
     { name = "hypothesis" },
     { name = "numba" },
     { name = "pre-commit" },
@@ -1399,6 +1400,7 @@ docs = [
     { name = "zensical" },
 ]
 elmer = [
+    { name = "gmsh" },
     { name = "jinja2" },
     { name = "meshwell" },
     { name = "nest-asyncio" },
@@ -1409,6 +1411,7 @@ emode = [
 ]
 femwell = [
     { name = "femwell" },
+    { name = "gmsh" },
     { name = "meshwell" },
 ]
 gfviz = [
@@ -1441,11 +1444,13 @@ meow = [
     { name = "tidy3d" },
 ]
 meshwell = [
+    { name = "gmsh" },
     { name = "meshwell" },
     { name = "shapely" },
 ]
 path-length-analysis = [
     { name = "bokeh" },
+    { name = "networkx" },
     { name = "numba" },
     { name = "shapely" },
 ]
@@ -1463,6 +1468,7 @@ tidy3d = [
     { name = "tidy3d" },
 ]
 vlsir = [
+    { name = "klayout" },
     { name = "vlsir" },
     { name = "vlsirtools" },
 ]
@@ -1479,6 +1485,10 @@ requires-dist = [
     { name = "gdsfactory", git = "https://github.com/gdsfactory/gdsfactory.git?rev=4d52e64065b7549d10f5957e814b0053c24b7d30" },
     { name = "gdstk", marker = "extra == 'tidy3d'" },
     { name = "gitpython", marker = "extra == 'klayout'" },
+    { name = "gmsh", marker = "extra == 'dev'", specifier = "<5" },
+    { name = "gmsh", marker = "extra == 'elmer'", specifier = "<5" },
+    { name = "gmsh", marker = "extra == 'femwell'", specifier = "<5" },
+    { name = "gmsh", marker = "extra == 'meshwell'", specifier = "<5" },
     { name = "hypothesis", marker = "extra == 'dev'" },
     { name = "ipywidgets", marker = "extra == 'schematic'" },
     { name = "jinja2", marker = "extra == 'elmer'" },
@@ -1486,6 +1496,7 @@ requires-dist = [
     { name = "jupyter", marker = "extra == 'docs'" },
     { name = "jupytext", marker = "extra == 'docs'" },
     { name = "klayout", marker = "extra == 'klayout'" },
+    { name = "klayout", marker = "extra == 'vlsir'" },
     { name = "luminescent", marker = "extra == 'luminescent'", specifier = ">=0.2.12,<4.9.0" },
     { name = "matplotlib", specifier = "<4" },
     { name = "matplotlib", marker = "extra == 'docs'" },
@@ -1502,6 +1513,7 @@ requires-dist = [
     { name = "nbconvert", marker = "extra == 'docs'" },
     { name = "nest-asyncio", marker = "extra == 'elmer'" },
     { name = "networkx", marker = "extra == 'klayout'" },
+    { name = "networkx", marker = "extra == 'path-length-analysis'" },
     { name = "numba", marker = "extra == 'dev'", specifier = ">=0.60" },
     { name = "numba", marker = "extra == 'path-length-analysis'", specifier = ">=0.60" },
     { name = "numpy", specifier = ">=2.0,<3" },

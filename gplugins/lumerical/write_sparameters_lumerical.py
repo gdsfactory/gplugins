@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import shutil
+from collections.abc import Mapping
 import time
 from typing import TYPE_CHECKING, cast
 
@@ -300,7 +301,11 @@ def write_sparameters_lumerical(
     """
     layer_stack = layer_stack or get_layer_stack()
     component = component
-    sim_settings = dataclasses.asdict(simulation_settings)
+    sim_settings = (
+        dict(simulation_settings)
+        if isinstance(simulation_settings, Mapping)
+        else dataclasses.asdict(simulation_settings)
+    )
 
     xmargin_left = xmargin_left or xmargin
     xmargin_right = xmargin_right or xmargin

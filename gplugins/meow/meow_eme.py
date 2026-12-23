@@ -108,7 +108,12 @@ def _extrude_gds(component: Component, extrusions: dict) -> list:
             points = np.asarray(polygon)
             if len(points) < 3:
                 continue
-            structures.extend(rule(points) for rule in rules)
+            for rule in rules:
+                extruded = rule(points)
+                if isinstance(extruded, list | tuple):
+                    structures.extend(extruded)
+                else:
+                    structures.append(extruded)
     return structures
 
 

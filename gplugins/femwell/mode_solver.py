@@ -219,9 +219,7 @@ if __name__ == "__main__":
             }
         ),
         add={
-            "core": replace_layer_level(
-                get_layer_stack().layers["core"], thickness=0.2
-            )
+            "core": replace_layer_level(get_layer_stack().layers["core"], thickness=0.2)
         },
     )
 

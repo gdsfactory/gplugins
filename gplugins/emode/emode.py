@@ -209,6 +209,7 @@ if __name__ == "__main__":
     # Silicon-on-insulator rib waveguide example.
     # Requires a local EMode installation and license.
     from gdsfactory.gpdk import LAYER_STACK
+
     from gplugins.common.utils.layer_stack import (
         replace_layer_level,
         replace_layer_stack,

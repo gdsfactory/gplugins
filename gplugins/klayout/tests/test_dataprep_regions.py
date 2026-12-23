@@ -1,9 +1,9 @@
 from unittest.mock import MagicMock
 
 import gdsfactory as gf
+import klayout.db as kdb
 import pytest
 from gdsfactory.gpdk import LAYER
-import klayout.db as kdb
 
 import gplugins.klayout.dataprep.regions as dp
 

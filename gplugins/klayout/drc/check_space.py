@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from gdsfactory.typings import ComponentOrPath
 import klayout.db as pya
+from gdsfactory.typings import ComponentOrPath
 
 from gplugins.klayout.utils import component_or_path_to_layout
 
@@ -69,7 +69,8 @@ def check_space(
 
 if __name__ == "__main__":
     import gdsfactory as gf
-    from gdsfactory.generate import LAYER
+    from gdsfactory.component import Component
+    from gdsfactory.gpdk import LAYER
 
     space = 0.12
     min_space = 0.1

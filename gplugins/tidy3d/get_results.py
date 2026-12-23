@@ -11,10 +11,10 @@ import gdsfactory as gf
 import tidy3d as td
 from gdsfactory import logger
 from gdsfactory.typings import PathType
-
-from gplugins.common.config import PATH
 from tidy3d import web
 from tidy3d.exceptions import WebError
+
+from gplugins.common.config import PATH
 
 _executor = concurrent.futures.ThreadPoolExecutor()
 

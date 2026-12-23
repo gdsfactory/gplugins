@@ -8,8 +8,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import tidy3d as td
 from gdsfactory.component import Component
-from gdsfactory.pdk import get_layer, get_layer_stack
-from gdsfactory.technology import DerivedLayer, LayerStack, LogicalLayer
+from gdsfactory.pdk import get_layer_stack
+from gdsfactory.technology import LayerStack
 from gdsfactory.typings import CrossSectionSpec, LayerSpecs
 
 from gplugins.common.base_models.component import move_polar_rad_copy

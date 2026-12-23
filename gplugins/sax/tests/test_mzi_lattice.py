@@ -6,9 +6,9 @@ from typing import Any
 
 import gdsfactory as gf
 import jax.numpy as jnp
-from gdsfactory.get_netlist import SmartNamer, function_namer
 import numpy as np
 import sax
+from gdsfactory.get_netlist import SmartNamer, function_namer
 
 
 @gf.cell

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import gdsfactory as gf
 import jax.numpy as jnp
-from gdsfactory.get_netlist import SmartNamer, function_namer
 import sax
+from gdsfactory.get_netlist import SmartNamer, function_namer
 
 
 def straight(wl: float = 1.5, length: float = 10.0, neff: float = 2.4) -> sax.SDict:

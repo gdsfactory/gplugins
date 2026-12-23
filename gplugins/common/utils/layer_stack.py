@@ -103,11 +103,66 @@ def component_with_derived_layers(
             if first is None:
                 continue
             output_layer = resolve_layer_tuple(first)
-        for polygon in layer_polygons(component, layer):
-            result.add_polygon(polygon, layer=output_layer)
+        if isinstance(layer, LogicalLayer | gf.technology.DerivedLayer):
+            for outer, holes in _expression_polygons(
+                component, layer, include_holes=True
+            ):
+                result.add_polygon(outer, layer=output_layer, holes=holes)
+        else:
+            for polygon in layer_polygons(component, layer):
+                result.add_polygon(polygon, layer=output_layer)
     for port in component.ports:
         result.add_port(name=port.name, port=port)
     return result
+
+
+def _expression_polygons(
+    component: gf.Component,
+    expression: LogicalLayer | gf.technology.DerivedLayer,
+    include_holes: bool = False,
+) -> list[Any]:
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    def geometry(layer: object):
+        if isinstance(layer, gf.technology.DerivedLayer):
+            first = geometry(layer.layer1)
+            second = geometry(layer.layer2)
+            operation = layer.operation
+            if operation in ("and", "&"):
+                return first & second
+            if operation in ("or", "|"):
+                return first | second
+            if operation in ("xor", "^"):
+                return first ^ second
+            if operation in ("not", "-"):
+                return first.difference(second)
+            raise ValueError(f"Unknown derived layer operation {operation!r}")
+        layer_tuple = resolve_layer_tuple(layer)
+        walks = component.get_polygons(
+            merge=True, by="tuple", layers=[layer_tuple]
+        ).get(layer_tuple, [])
+        polygons = [
+            Polygon(walk).buffer(0) for walk in walks if len(walk) >= 3
+        ]
+        return unary_union(polygons) if polygons else Polygon()
+
+    result = geometry(expression)
+    if result.is_empty:
+        return []
+    parts = list(getattr(result, "geoms", [result]))
+    polygons = [
+        part for part in parts if part.geom_type == "Polygon" and not part.is_empty
+    ]
+    if include_holes:
+        return [
+            (
+                list(part.exterior.coords),
+                [list(hole.coords) for hole in part.interiors],
+            )
+            for part in polygons
+        ]
+    return [list(part.exterior.coords) for part in polygons]
 
 
 def layer_polygons(component: gf.Component, layer: object) -> list[Any]:
@@ -120,12 +175,7 @@ def layer_polygons(component: gf.Component, layer: object) -> list[Any]:
     if isinstance(expression, Mapping):
         return layer_polygons(component, resolve_layer_tuple(expression))
     if isinstance(expression, LogicalLayer | gf.technology.DerivedLayer):
-        shapes = expression.get_shapes(component)
-        return [
-            polygon
-            for polygons in shapes.get_polygons(merge=True, by="tuple").values()
-            for polygon in polygons
-        ]
+        return _expression_polygons(component, expression)
     layer_tuple = resolve_layer_tuple(expression)
     return list(
         component.get_polygons(merge=True, by="tuple", layers=[layer_tuple]).get(

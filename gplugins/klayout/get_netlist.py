@@ -16,10 +16,10 @@ def _klayout_connectivity(klayout_tech_path: PathType) -> list[tuple[str, str, s
     tech.load(str(klayout_tech_path))
     connections = []
     for connectivity in tech.component("connectivity").each():
-        for connection in connectivity.each_connection():
-            connections.append(
-                (connection.layer_a(), connection.via_layer(), connection.layer_b())
-            )
+        connections.extend(
+            (connection.layer_a(), connection.via_layer(), connection.layer_b())
+            for connection in connectivity.each_connection()
+        )
     return connections
 
 
@@ -76,9 +76,7 @@ def get_l2n(
             texts = kdb.Texts(top.begin_shapes_rec(l_idx))
             if len(texts):
                 l2n.connect(
-                    l2n.make_layer(
-                        l_idx, f"{same_name_as_in_connections}_LABELS"
-                    ),
+                    l2n.make_layer(l_idx, f"{same_name_as_in_connections}_LABELS"),
                     texts,
                 )
 

@@ -5,7 +5,6 @@ from collections.abc import Generator, Sequence
 from pathlib import Path
 
 import gdsfactory as gf
-import klayout.db as kdb
 import polars as pl
 import pytest
 from gdsfactory.gpdk import LAYER_STACK
@@ -320,20 +319,13 @@ def test_export_component_to_gds_temp_writes_no_context_info(
     gds_path = tmp_path / "component.gds" if keep_file else None
 
     with export_component_to_gds_temp(component, gds_path) as path:
-        layout = kdb.Layout()
-        layout.read(str(path))
-        context_info = [info.name for info in layout.each_meta_info()]
-
-    assert not any(name.startswith("kfactory:") for name in context_info)
+        assert b"kfactory:" not in Path(path).read_bytes()
 
     # The flag is what leaves the info out: the same component written by hand
     # carries it.
     with_context_info = tmp_path / "with_context_info.gds"
     component.write_gds(str(with_context_info), with_metadata=True)
-    layout = kdb.Layout()
-    layout.read(str(with_context_info))
-
-    assert any(info.name.startswith("kfactory:") for info in layout.each_meta_info())
+    assert b"kfactory:" in with_context_info.read_bytes()
 
 
 def test_get_eigenmode_results_reads_real_values():

@@ -83,9 +83,7 @@ class RegionCollection:
         self.gdspath = str(gdspath)
         self.lib = kdb.Layout()
         self.lib.read(self.gdspath)
-        self.top_cell = (
-            self.lib.cell(cell_name) if cell_name else self.lib.top_cell()
-        )
+        self.top_cell = self.lib.cell(cell_name) if cell_name else self.lib.top_cell()
         self.layout = self.top_cell
         self.cell = self.top_cell
         self.regions: dict[tuple[int, int], Region] = {}
@@ -111,8 +109,7 @@ class RegionCollection:
         """Checks if the layout contains the given layer."""
         _assert_is_layer(item)
         return any(
-            (self.lib.get_info(index).layer, self.lib.get_info(index).datatype)
-            == item
+            (self.lib.get_info(index).layer, self.lib.get_info(index).datatype) == item
             for index in self.lib.layer_indexes()
         )
 
@@ -146,9 +143,7 @@ class RegionCollection:
             )
         else:
             output.dbu = self.lib.dbu
-            top = output.create_cell(
-                top_cell_name or self.top_cell.name or "TOP"
-            )
+            top = output.create_cell(top_cell_name or self.top_cell.name or "TOP")
         for layer, region in self.regions.items():
             layer_index = output.layer(layer[0], layer[1])
             top.shapes(layer_index).clear()
@@ -180,9 +175,7 @@ class RegionCollection:
 
         self.write_gds(gdspath, **kwargs)
         gf.show(
-            gdspath
-            if gdspath is not None
-            else Path(tempfile.gettempdir()) / "out.gds"
+            gdspath if gdspath is not None else Path(tempfile.gettempdir()) / "out.gds"
         )
 
     def __delattr__(self, element) -> None:

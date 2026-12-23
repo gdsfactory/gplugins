@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from gdsfactory.typings import ComponentOrPath
 import klayout.db as pya
+from gdsfactory.typings import ComponentOrPath
 
 from gplugins.klayout.utils import component_or_path_to_layout
 

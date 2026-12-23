@@ -20,9 +20,9 @@ instead of solid ground.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TYPE_CHECKING
 
 import gdsfactory as gf
 from shapely.geometry import Polygon
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from gdsfactory.component import Component
     from gdsfactory.typings import LayerSpec
 
-Point: TypeAlias = tuple[float, float]
+type Point = tuple[float, float]
 
 # Feed planes are currently defined only for axis-aligned ports.
 _ANGLE_TOLERANCE = 1e-6
@@ -292,7 +292,9 @@ def _polygons_from_shapes(geometry: object) -> tuple[ComsolPolygon, ...]:
     )
 
 
-def _axial_bounds(bounds: tuple[float, float, float, float], axis: int) -> tuple[float, float]:
+def _axial_bounds(
+    bounds: tuple[float, float, float, float], axis: int
+) -> tuple[float, float]:
     """Return the low and high extent of a bounding box along the crop axis.
 
     Returns:

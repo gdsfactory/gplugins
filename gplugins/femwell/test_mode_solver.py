@@ -26,9 +26,7 @@ def compute_modes(num_modes: int = NUM_MODES) -> Modes:
                 )
             }
         ),
-        add={
-            "core": replace_layer_level(LAYER_STACK.layers["core"], thickness=0.2)
-        },
+        add={"core": replace_layer_level(LAYER_STACK.layers["core"], thickness=0.2)},
     )
 
     resolution_specs = {

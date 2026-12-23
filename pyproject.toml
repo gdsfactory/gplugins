@@ -41,6 +41,7 @@ file = "LICENSE"
 ansys = ["polars", "pyaedt>=1.8.0"]
 comsol = ["MPh>=1.4,<2", "shapely"]
 dev = [
+  "gmsh<5",
   "hypothesis",
   "numba>=0.60",
   "pre-commit",
@@ -62,9 +63,9 @@ docs = [
   "scikit-learn",
   "zensical>=0.0.46,<0.1.0"
 ]
-elmer = ["jinja2", "meshwell~=2.1.1", "nest-asyncio", "pandas"]
+elmer = ["gmsh<5", "jinja2", "meshwell~=2.1.1", "nest-asyncio", "pandas"]
 emode = ["emode>=1.1.27"]
-femwell = ["femwell~=0.1.11", "meshwell~=2.1.1"]
+femwell = ["femwell~=0.1.11", "gmsh<5", "meshwell~=2.1.1"]
 gfviz = ["jinja2", "fastapi", "shapely", "natsort"]
 klayout = [
   "gitpython",
@@ -78,12 +79,12 @@ klayout = [
 luminescent = ["luminescent>=0.2.12,<4.9.0", "sortedcontainers"]
 maintainer = ["mypy", "tbump", "towncrier"]
 meow = ["meow-sim>=0.15", "sax>=0.17,<0.19", "tidy3d>=2.11.1,<2.13.0"]
-meshwell = ["shapely", "meshwell~=2.1.1"]
-path_length_analysis = ["bokeh", "numba>=0.60", "shapely"]
+meshwell = ["gmsh<5", "shapely", "meshwell~=2.1.1"]
+path_length_analysis = ["bokeh", "networkx", "numba>=0.60", "shapely"]
 sax = ["sax>=0.17,<0.19"]
 schematic = ["bokeh", "ipywidgets", "natsort"]
 tidy3d = ["tidy3d>=2.11.1,<2.13.0", "gdstk", "pytz"]  # pin max version because tidy3d often introduces breaking API changes across minor releases
-vlsir = ["vlsir", "vlsirtools"]
+vlsir = ["klayout", "vlsir", "vlsirtools"]
 
 [tool.codespell]
 ignore-words-list = 'te, te/tm, te, ba, fpr, fpr_spacing, ro, nd, donot, schem, Ue'
@@ -176,10 +177,6 @@ mypkg = ["*.csv", "*.yaml"]
 [tool.setuptools.packages]
 find = {}
 
-[tool.uv.sources]
-# gdsfactory 10 is a prerelease; track the upstream revision in [tool.uv.sources].
-gdsfactory = { git = "https://github.com/gdsfactory/gdsfactory.git", rev = "4d52e64065b7549d10f5957e814b0053c24b7d30" }
-
 [tool.tbump]
 
 [[tool.tbump.before_commit]]
@@ -258,3 +255,7 @@ showcontent = true
 directory = "fixed"
 name = "Fixed"
 showcontent = true
+
+[tool.uv.sources]
+# gdsfactory 10 is a prerelease; track the upstream revision in [tool.uv.sources].
+gdsfactory = { git = "https://github.com/gdsfactory/gdsfactory.git", rev = "4d52e64065b7549d10f5957e814b0053c24b7d30" }

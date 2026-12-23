@@ -49,7 +49,7 @@ material_spec = {
 @gf.cell
 def geometry() -> Component:
     c = gf.Component()
-    cap = c << interdigital_capacitor()
+    cap = c << interdigital_capacitor(layer=LAYER.WG)
     # Add ports for marking capacitor terminals
     for port in cap.ports:
         c.add_port(name=f"bw_{port.name}", port=port)
