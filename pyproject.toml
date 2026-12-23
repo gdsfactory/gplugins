@@ -6,23 +6,27 @@ requires = ["flit_core >=3.2,<5"]
 
 [project]
 classifiers = [
-  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Operating System :: OS Independent"
 ]
 dependencies = [
-  "gdsfactory>=9.29.1",
-  "pint",
-  "tqdm",
+  "gdsfactory==10.0.0rc3",
+  "matplotlib<4",
   "numpy>=2.0,<3",
+  "pint",
+  "pydantic>=2",
+  "scipy<2",
+  "shapely<3",
+  "tqdm",
   "xarray>=2023.8,<2026.10"
 ]
 description = "gdsfactory plugins"
 keywords = ["python"]
 name = "gplugins"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 version = "2.1.5"
 
 [[project.authors]]
@@ -61,7 +65,15 @@ elmer = ["jinja2", "meshwell~=2.1.1", "nest-asyncio", "pandas"]
 emode = ["emode>=1.1.27"]
 femwell = ["femwell~=0.1.11", "meshwell~=2.1.1"]
 gfviz = ["jinja2", "fastapi", "shapely", "natsort"]
-klayout = ["klayout", "pyvis<=0.3.2", "vlsir", "vlsirtools", "gitpython"]
+klayout = [
+  "gitpython",
+  "klayout",
+  "networkx",
+  "pyvis<=0.3.2",
+  "typing-extensions",
+  "vlsir",
+  "vlsirtools"
+]
 luminescent = ["luminescent>=0.2.12,<4.9.0", "sortedcontainers"]
 maintainer = ["mypy", "tbump", "towncrier"]
 meow = ["meow-sim>=0.15", "sax>=0.17,<0.19", "tidy3d>=2.11.1,<2.13.0"]
@@ -77,7 +89,7 @@ ignore-words-list = 'te, te/tm, te, ba, fpr, fpr_spacing, ro, nd, donot, schem, 
 skip = 'notebooks/palace_02_fullwave.ipynb'
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 strict = true
 
 [tool.pylsp-mypy]
@@ -162,6 +174,10 @@ mypkg = ["*.csv", "*.yaml"]
 
 [tool.setuptools.packages]
 find = {}
+
+[tool.uv.sources]
+# gdsfactory 10 is a prerelease; track the upstream revision in [tool.uv.sources].
+gdsfactory = { git = "https://github.com/gdsfactory/gdsfactory.git", rev = "4d52e64065b7549d10f5957e814b0053c24b7d30" }
 
 [tool.tbump]
 
