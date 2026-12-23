@@ -2,8 +2,8 @@ from unittest.mock import MagicMock
 
 import gdsfactory as gf
 import pytest
-from gdsfactory.gpdk.layer_map import LAYER
-from kfactory import kdb
+from gdsfactory.gpdk import LAYER
+import klayout.db as kdb
 
 import gplugins.klayout.dataprep.regions as dp
 
@@ -23,7 +23,7 @@ def mock_region() -> kdb.Region:
 def region_collection() -> dp.RegionCollection:
     c = gf.Component()
     ring = c << gf.components.coupler_ring()
-    c << gf.components.bbox(ring, layer=LAYER.FLOORPLAN)
+    c.add_rectangle(LAYER.FLOORPLAN, ring.xmin, ring.ymin, ring.xmax, ring.ymax)
     gdspath = c.write_gds()
     return dp.RegionCollection(gdspath)
 

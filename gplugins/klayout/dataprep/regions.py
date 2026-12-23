@@ -1,12 +1,12 @@
+"""Region dataprep helpers for KLayout layouts."""
+
 from __future__ import annotations
 
-import uuid
+import tempfile
+from pathlib import Path
 from typing import Any
 
-import gdsfactory as gf
-import kfactory as kf
 import klayout.db as kdb
-from gdsfactory.component import GDSDIR_TEMP
 from gdsfactory.typings import PathType
 
 
@@ -52,21 +52,17 @@ class Region(kdb.Region):
         """Adds an element to the region."""
         if isinstance(element, float | int):
             return size(self, element)
-
-        elif isinstance(element, kdb.Region):
+        if isinstance(element, kdb.Region):
             return boolean_or(self, element)
-        else:
-            raise ValueError(f"Cannot add type {type(element)} to region")
+        raise ValueError(f"Cannot add type {type(element)} to region")
 
     def __sub__(self, element: float | int | kdb.Region) -> Region:
         """Subtracts an element from the region."""
         if isinstance(element, float | int):
             return size(self, -element)
-
-        elif isinstance(element, kdb.Region):
+        if isinstance(element, kdb.Region):
             return boolean_not(self, element)
-        else:
-            raise ValueError(f"Cannot subtract type {type(element)} from region")
+        raise ValueError(f"Cannot subtract type {type(element)} from region")
 
     def copy(self) -> Region:
         return self.dup()
@@ -80,37 +76,28 @@ class RegionCollection:
     Args:
         gdspath: to read GDS from.
         cell_name: optional top cell name to edit (defaults to the top cell of the layout if None).
-
-    .. code::
-
-        d = RegionCollection(gdspath)
-        d[LAYER.SLAB90] += 2 # grow slab by 2um
-        d[LAYER.SLAB90] -= 2 # shrink slab by 2um
-        d[LAYER.SLAB90].smooth(1000) # smooth slab by 1um points
-        d[LAYER.DEEP_ETCH] = d[LAYER.SLAB90] # copy layer
-        d[LAYER.SLAB90].clear() # clear slab150
-        d.write_gds("out.gds", keep_original=True)
-
     """
 
     def __init__(self, gdspath: PathType, cell_name: str | None = None) -> None:
         """Initializes the RegionCollection."""
-        lib = kf.KCLayout(str(gdspath))
-        lib.read(filename=str(gdspath))
-        self.layout = lib.cell_by_name(cell_name) if cell_name else lib.top_cell()
-        self.lib = lib
+        self.gdspath = str(gdspath)
+        self.lib = kdb.Layout()
+        self.lib.read(self.gdspath)
+        self.top_cell = (
+            self.lib.cell(cell_name) if cell_name else self.lib.top_cell()
+        )
+        self.layout = self.top_cell
+        self.cell = self.top_cell
         self.regions: dict[tuple[int, int], Region] = {}
-        self.cell = lib[lib.top_cell().cell_index()]
 
     def __getitem__(self, layer: tuple[int, int]) -> Region:
         """Gets a layer from the collection."""
         _assert_is_layer(layer)
-
         if layer in self.regions:
             return self.regions[layer]
         region = Region()
         layer_index = self.lib.layer(layer[0], layer[1])
-        region.insert(self.layout.begin_shapes_rec(layer_index))
+        region.insert(self.top_cell.begin_shapes_rec(layer_index))
         region.merge()
         self.regions[layer] = region
         return region
@@ -123,12 +110,15 @@ class RegionCollection:
     def __contains__(self, item: tuple[int, int]) -> bool:
         """Checks if the layout contains the given layer."""
         _assert_is_layer(item)
-        layer, datatype = item
-        return self.lib.find_layer(layer, datatype) is not None
+        return any(
+            (self.lib.get_info(index).layer, self.lib.get_info(index).datatype)
+            == item
+            for index in self.lib.layer_indexes()
+        )
 
     def write_gds(
         self,
-        gdspath: PathType = GDSDIR_TEMP / "out.gds",
+        gdspath: PathType | None = None,
         top_cell_name: str | None = None,
         keep_original: bool = True,
         save_options: kdb.SaveLayoutOptions | None = None,
@@ -141,87 +131,60 @@ class RegionCollection:
             keep_original: if True, keeps all original cells (and hierarchy, to the extent possible) in the output. If false, only explicitly defined layers are output.
             save_options: if provided, specified KLayout SaveLayoutOptions are used when writing the GDS.
         """
-        # use the working top cell name if not provided
-        if top_cell_name is None:
-            top_cell_name = self.layout.name
-        c = self.get_kcell(cellname=top_cell_name, keep_original=keep_original)
-        if save_options:
-            c.write(gdspath, save_options=save_options)
+        outpath = (
+            Path(gdspath)
+            if gdspath is not None
+            else Path(tempfile.gettempdir()) / "out.gds"
+        )
+        output = kdb.Layout()
+        if keep_original:
+            output.read(self.gdspath)
+            top = (
+                output.cell(top_cell_name)
+                if top_cell_name and output.cell(top_cell_name)
+                else output.top_cell()
+            )
         else:
-            c.write(gdspath)
+            output.dbu = self.lib.dbu
+            top = output.create_cell(
+                top_cell_name or self.top_cell.name or "TOP"
+            )
+        for layer, region in self.regions.items():
+            layer_index = output.layer(layer[0], layer[1])
+            top.shapes(layer_index).clear()
+            top.shapes(layer_index).insert(region)
+        if save_options is not None:
+            output.write(str(outpath), save_options)
+        else:
+            output.write(str(outpath))
 
-    def plot(self) -> kf.KCell:
+    def plot(self) -> kdb.Cell:
         """Plot regions."""
         return self.cell
 
     def get_kcell(
         self, keep_original: bool = True, cellname: str = "Unnamed"
-    ) -> kf.KCell:
-        """Returns kfactory cell.
-
-        Args:
-            keep_original: keep original cell.
-            cellname: for top cell.
-        """
-        if cellname == "Unnamed":
-            uid = str(uuid.uuid4())[:8]
-            cellname += f"_{uid}"
-
-        output_lib = kf.KCLayout("output")
-        c = kf.KCell(cellname, output_lib)
-        if keep_original:
-            c.copy_tree(self.layout)
-            for layer in self.regions:
-                layer_id = output_lib.layer(layer[0], layer[1])
-                output_lib.layout.clear_layer(layer_id)
-
+    ) -> kdb.Cell:
+        """Returns a KLayout cell holding the explicit regions."""
+        output = kdb.Layout()
+        output.dbu = self.lib.dbu
+        cell = output.create_cell(cellname)
         for layer, region in self.regions.items():
-            c.shapes(output_lib.layer(layer[0], layer[1])).insert(region)
-        return c
+            layer_index = output.layer(layer[0], layer[1])
+            cell.shapes(layer_index).insert(region)
+        return cell
 
-    def show(self, gdspath: PathType = GDSDIR_TEMP / "out.gds", **kwargs: Any) -> None:
-        """Show gds in klayout.
+    def show(self, gdspath: PathType | None = None, **kwargs: Any) -> None:
+        """Show gds in klayout."""
+        import gdsfactory as gf
 
-        Args:
-            gdspath: gdspath.
-            kwargs: keyword arguments.
-
-        Keyword Args:
-            keep_original: keep original cell.
-            cellname: for top cell.
-        """
-        self.write_gds(**kwargs)
-        gf.show(gdspath)
+        self.write_gds(gdspath, **kwargs)
+        gf.show(
+            gdspath
+            if gdspath is not None
+            else Path(tempfile.gettempdir()) / "out.gds"
+        )
 
     def __delattr__(self, element) -> None:
         """Deletes a layer from the collection."""
         setattr(self, element, Region())
-
-
-if __name__ == "__main__":
-    import kfactory as kf
-    from gdsfactory.gpdk import LAYER
-
-    c = gf.Component()
-    ring = c << gf.components.coupler_ring()
-    floorplan = c << gf.components.bbox(ring.bbox, layer=LAYER.FLOORPLAN)
-
-    # ring = c << gf.components.coupler_ring()
-    gdspath = c.write_gds()
-    c.show()
-
-    # gdspath = c.write_gds()
-
-    d = RegionCollection(gdspath)
-    d[LAYER.N] = d[LAYER.WG].copy()
-    # d[LAYER.WG].clear()
-
-    # d[LAYER.SLAB90] += 2  # grow slab by 2um
-    # d[LAYER.SLAB90] -= 2  # shrink slab by 2um
-    # d[LAYER.SLAB90].smooth(1000)  # smooth slab by 1um points
-    # d[LAYER.DEEP_ETCH] = d[LAYER.SLAB90]  # copy layer
-    # d[LAYER.SLAB90].clear()  # clear slab150
-
-    d.write_gds("out.gds", keep_original=True)
-    gf.show("out.gds")
-    d.show()
