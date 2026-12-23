@@ -23,7 +23,7 @@ def get_kwargs_hash(**kwargs: Any) -> str:
 
 def get_component_hash(component: gf.Component) -> str:
     with TemporaryDirectory() as tmpdir:
-        gdspath = Path(component.write_gds(gdsdir=tmpdir, no_empty_cells=True, with_metadata=False))
+        gdspath = Path(component.write_gds(gdsdir=tmpdir, with_metadata=False))
         h = hashlib.md5(gdspath.read_bytes()).hexdigest()
     return h
 

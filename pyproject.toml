@@ -20,6 +20,7 @@ dependencies = [
   "scipy<2",
   "shapely<3",
   "tqdm",
+  "typer",
   "xarray>=2023.8,<2026.10"
 ]
 description = "gdsfactory plugins"
