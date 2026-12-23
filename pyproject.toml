@@ -69,7 +69,6 @@ femwell = ["femwell~=0.1.11", "gmsh<5", "meshwell~=2.1.1"]
 gfviz = ["jinja2", "fastapi", "shapely", "natsort"]
 klayout = [
   "gitpython",
-  "klayout",
   "networkx",
   "pyvis<=0.3.2",
   "typing-extensions",
@@ -84,7 +83,7 @@ path_length_analysis = ["bokeh", "networkx", "numba>=0.60", "shapely"]
 sax = ["sax>=0.17,<0.19"]
 schematic = ["bokeh", "ipywidgets", "natsort"]
 tidy3d = ["tidy3d>=2.11.1,<2.13.0", "gdstk", "pytz"]  # pin max version because tidy3d often introduces breaking API changes across minor releases
-vlsir = ["klayout", "vlsir", "vlsirtools"]
+vlsir = ["vlsir", "vlsirtools"]
 
 [tool.codespell]
 ignore-words-list = 'te, te/tm, te, ba, fpr, fpr_spacing, ro, nd, donot, schem, Ue'

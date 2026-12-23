@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import klayout.db as pya
+from gdsfactory._gdsf import kernel
 from gdsfactory.typings import ComponentOrPath
 
-from gplugins.klayout.utils import component_or_path_to_layout
+from gplugins.common.utils.regions import component_layer_region, edge_pairs_area
+from gplugins.klayout.utils import component_or_path_to_component
 
 
 def check_exclusion(
@@ -33,26 +34,24 @@ def check_exclusion(
         max_projection: upper limit of the projected length of one edge onto another.
 
     """
-    layout, cell = component_or_path_to_layout(gdspath)
-    a = pya.Region(cell.begin_shapes_rec(layout.layer(*layer1)))
-    b = pya.Region(cell.begin_shapes_rec(layout.layer(*layer2)))
+    component = component_or_path_to_component(gdspath)
+    a = component_layer_region(component, layer1)
+    b = component_layer_region(component, layer2)
 
-    valid_metrics = ["Square", "Euclidean"]
+    valid_metrics = {"Square": kernel.Metrics.Square, "Euclidean": kernel.Metrics.Euclidian}
     if metrics not in valid_metrics:
-        raise ValueError("metrics = {metrics} not in {valid_metrics}")
-    metrics = getattr(pya.Region, metrics)
+        raise ValueError(f"metrics = {metrics!r} not in {list(valid_metrics)}")
 
     d = a.separation_check(
         b,
-        min_space * dbu,
+        round(min_space * dbu),
         whole_edges,
-        metrics,
+        valid_metrics[metrics],
         ignore_angle_deg,
         min_projection,
         max_projection,
     )
-    # print(d.polygons().area())
-    return d.polygons().area()
+    return edge_pairs_area(d)
 
 
 if __name__ == "__main__":
@@ -60,25 +59,9 @@ if __name__ == "__main__":
 
     w = 0.5
     space = 0.1
-    min_space = 0.11
-    dbu = 1000
-    layer = (1, 0)
     c = gf.Component()
     r1 = c << gf.components.rectangle(size=(w, w), layer=(1, 0))
     r2 = c << gf.components.rectangle(size=(w, w), layer=(2, 0))
     r1.xmax = 0
     r2.xmin = space
-    gdspath = c
-    gf.show(gdspath)
     print(check_exclusion(c))
-
-    # if isinstance(gdspath, gf.Component):
-    #     gdspath.flatten()
-    #     gdspath = gdspath.write_gds()
-    # layout = pya.Layout()
-    # layout.read(str(gdspath))
-    # cell = layout.top_cell()
-    # region = pya.Region(cell.begin_shapes_rec(layout.layer(layer[0], layer[1])))
-
-    # d = region.space_check(min_space * dbu)
-    # print(d.polygons().area())

@@ -1,4 +1,4 @@
-"""Region dataprep helpers for KLayout layouts."""
+"""Region dataprep helpers for gdsfactory layouts."""
 
 from __future__ import annotations
 
@@ -6,24 +6,43 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import klayout.db as kdb
+import gdsfactory as gf
+from gdsfactory._gdsf import kernel
 from gdsfactory.typings import PathType
 
+from gplugins.common.utils.regions import (
+    component_from_regions,
+    component_layer_region,
+)
 
-def size(region: kdb.Region, offset: float, dbu: float = 1e3) -> kdb.Region:
-    return region.dup().size(int(offset * dbu))
-
-
-def boolean_or(region1: kdb.Region, region2: kdb.Region) -> kdb.Region:
-    return region1.__or__(region2)
-
-
-def boolean_not(region1: kdb.Region, region2: kdb.Region) -> kdb.Region:
-    return kdb.Region.__sub__(region1, region2)
+_UNITS_PER_UM = 1e3
 
 
-def copy(region: kdb.Region) -> kdb.Region:
-    return region.dup()
+def _unwrap(region: kernel.Region | Region) -> kernel.Region:
+    return region._region if isinstance(region, Region) else region
+
+
+def size(region: kernel.Region | Region, offset: float, dbu: float = _UNITS_PER_UM) -> Region:
+    return Region(
+        _unwrap(region).dup().sized(round(offset * dbu)),
+        dbu=dbu,
+    )
+
+
+def boolean_or(
+    region1: kernel.Region | Region, region2: kernel.Region | Region
+) -> Region:
+    return Region(_unwrap(region1) | _unwrap(region2))
+
+
+def boolean_not(
+    region1: kernel.Region | Region, region2: kernel.Region | Region
+) -> Region:
+    return Region(_unwrap(region1) - _unwrap(region2))
+
+
+def copy(region: kernel.Region | Region) -> Region:
+    return Region(_unwrap(region).dup())
 
 
 def _is_layer(value: Any) -> bool:
@@ -39,33 +58,83 @@ def _assert_is_layer(value: Any) -> None:
         raise ValueError(f"Layer must be a tuple of two integers. Got {value!r}")
 
 
-class Region(kdb.Region):
+class Region:
+    """A mutable kernel Region with micron-offset arithmetic."""
+
+    def __init__(
+        self,
+        region: kernel.Region | Region | None = None,
+        *,
+        dbu: float = _UNITS_PER_UM,
+    ) -> None:
+        if isinstance(region, Region):
+            self._region = region._region
+        elif isinstance(region, kernel.Region):
+            self._region = region
+        elif region is None:
+            self._region = kernel.Region()
+        else:
+            self._region = kernel.Region(list(region))
+        self.dbu = dbu
+
+    @property
+    def region(self) -> kernel.Region:
+        """The underlying Rust kernel Region."""
+        return self._region
+
+    def __bool__(self) -> bool:
+        return not self._region.is_empty()
+
+    def __len__(self) -> int:
+        return len(self._region)
+
+    def __iter__(self):
+        return iter(self._region)
+
+    def __getitem__(self, index: int):
+        return self._region[index]
+
+    def __getattr__(self, name: str) -> Any:
+        attribute = getattr(self._region, name)
+        if not callable(attribute):
+            return attribute
+
+        def method(*args: Any, **kwargs: Any) -> Any:
+            result = attribute(*args, **kwargs)
+            if isinstance(result, kernel.Region):
+                return Region(result, dbu=self.dbu)
+            return result
+
+        return method
+
     def __iadd__(self, offset: float | int) -> Region:
         """Adds an offset to the layer."""
-        return size(self, offset)
+        self._region = size(self, offset, self.dbu)._region
+        return self
 
     def __isub__(self, offset: float | int) -> Region:
         """Adds an offset to the layer."""
-        return size(self, -offset)
+        self._region = size(self, -offset, self.dbu)._region
+        return self
 
-    def __add__(self, element: float | int | kdb.Region) -> Region:
+    def __add__(self, element: float | int | kernel.Region | Region) -> Region:
         """Adds an element to the region."""
         if isinstance(element, float | int):
-            return size(self, element)
-        if isinstance(element, kdb.Region):
+            return size(self, element, self.dbu)
+        if isinstance(element, kernel.Region | Region):
             return boolean_or(self, element)
         raise ValueError(f"Cannot add type {type(element)} to region")
 
-    def __sub__(self, element: float | int | kdb.Region) -> Region:
+    def __sub__(self, element: float | int | kernel.Region | Region) -> Region:
         """Subtracts an element from the region."""
         if isinstance(element, float | int):
-            return size(self, -element)
-        if isinstance(element, kdb.Region):
+            return size(self, -element, self.dbu)
+        if isinstance(element, kernel.Region | Region):
             return boolean_not(self, element)
         raise ValueError(f"Cannot subtract type {type(element)} from region")
 
     def copy(self) -> Region:
-        return self.dup()
+        return copy(self)
 
 
 class RegionCollection:
@@ -81,22 +150,19 @@ class RegionCollection:
     def __init__(self, gdspath: PathType, cell_name: str | None = None) -> None:
         """Initializes the RegionCollection."""
         self.gdspath = str(gdspath)
-        self.lib = kdb.Layout()
-        self.lib.read(self.gdspath)
-        self.top_cell = self.lib.cell(cell_name) if cell_name else self.lib.top_cell()
-        self.layout = self.top_cell
-        self.cell = self.top_cell
+        self.component = gf.import_gds(self.gdspath, cellname=cell_name)
         self.regions: dict[tuple[int, int], Region] = {}
+        self.dbu = self.component.kcl.dbu
 
     def __getitem__(self, layer: tuple[int, int]) -> Region:
         """Gets a layer from the collection."""
         _assert_is_layer(layer)
         if layer in self.regions:
             return self.regions[layer]
-        region = Region()
-        layer_index = self.lib.layer(layer[0], layer[1])
-        region.insert(self.top_cell.begin_shapes_rec(layer_index))
-        region.merge()
+        region = Region(
+            component_layer_region(self.component, layer, dbu=self.dbu),
+            dbu=round(1 / self.dbu),
+        )
         self.regions[layer] = region
         return region
 
@@ -108,76 +174,101 @@ class RegionCollection:
     def __contains__(self, item: tuple[int, int]) -> bool:
         """Checks if the layout contains the given layer."""
         _assert_is_layer(item)
-        return any(
-            (self.lib.get_info(index).layer, self.lib.get_info(index).datatype) == item
-            for index in self.lib.layer_indexes()
-        )
+        return tuple(item) in {tuple(layer) for layer in self.component.layers}
 
     def write_gds(
         self,
         gdspath: PathType | None = None,
         top_cell_name: str | None = None,
         keep_original: bool = True,
-        save_options: kdb.SaveLayoutOptions | None = None,
-    ) -> None:
+    ) -> Path:
         """Write gds.
 
         Args:
             gdspath: output gds path.
             top_cell_name: name to use for the top cell of the output library.
-            keep_original: if True, keeps all original cells (and hierarchy, to the extent possible) in the output. If false, only explicitly defined layers are output.
-            save_options: if provided, specified KLayout SaveLayoutOptions are used when writing the GDS.
+            keep_original: if True, keeps the original layers not explicitly set. If false, only explicitly defined layers are output.
         """
         outpath = (
             Path(gdspath)
             if gdspath is not None
             else Path(tempfile.gettempdir()) / "out.gds"
         )
-        output = kdb.Layout()
+        regions = {
+            layer: region.region for layer, region in self.regions.items()
+        }
         if keep_original:
-            output.read(self.gdspath)
-            top = (
-                output.cell(top_cell_name)
-                if top_cell_name and output.cell(top_cell_name)
-                else output.top_cell()
+            output = gf.import_gds(self.gdspath)
+            output = output.copy() if hasattr(output, "copy") else output
+            layers = [
+                gf.get_layer_tuple(layer) for layer in self.regions
+            ]
+            output.remove_layers(layers=layers, recursive=True)
+            for layer, region in regions.items():
+                for outer, holes in (
+                    (polygon.outer, polygon.holes) for polygon in region.each()
+                ):
+                    output.add_polygon(
+                        [(x * self.dbu, y * self.dbu) for x, y in outer.points()],
+                        layer=layer,
+                        holes=[
+                            [(x * self.dbu, y * self.dbu) for x, y in hole.points()]
+                            for hole in holes
+                        ],
+                    )
+        else:
+            output = component_from_regions(
+                regions,
+                name=top_cell_name or self.component.name or "TOP",
+                dbu=self.dbu,
             )
-        else:
-            output.dbu = self.lib.dbu
-            top = output.create_cell(top_cell_name or self.top_cell.name or "TOP")
-        for layer, region in self.regions.items():
-            layer_index = output.layer(layer[0], layer[1])
-            top.shapes(layer_index).clear()
-            top.shapes(layer_index).insert(region)
-        if save_options is not None:
-            output.write(str(outpath), save_options)
-        else:
-            output.write(str(outpath))
+        if top_cell_name:
+            output.name = top_cell_name
+        output.write_gds(outpath)
+        return outpath
 
-    def plot(self) -> kdb.Cell:
-        """Plot regions."""
-        return self.cell
+    def plot(self) -> gf.Component:
+        """Return the loaded component."""
+        return self.component
 
-    def get_kcell(
+    def get_component(
         self, keep_original: bool = True, cellname: str = "Unnamed"
-    ) -> kdb.Cell:
-        """Returns a KLayout cell holding the explicit regions."""
-        output = kdb.Layout()
-        output.dbu = self.lib.dbu
-        cell = output.create_cell(cellname)
-        for layer, region in self.regions.items():
-            layer_index = output.layer(layer[0], layer[1])
-            cell.shapes(layer_index).insert(region)
-        return cell
-
-    def show(self, gdspath: PathType | None = None, **kwargs: Any) -> None:
-        """Show gds in klayout."""
-        import gdsfactory as gf
-
-        self.write_gds(gdspath, **kwargs)
-        gf.show(
-            gdspath if gdspath is not None else Path(tempfile.gettempdir()) / "out.gds"
+    ) -> gf.Component:
+        """Returns a gdsfactory Component holding the explicit regions."""
+        regions = {
+            layer: region.region for layer, region in self.regions.items()
+        }
+        if keep_original:
+            component = gf.import_gds(self.gdspath)
+            layers = [gf.get_layer_tuple(layer) for layer in self.regions]
+            component.remove_layers(layers=layers, recursive=True)
+            for layer, region in regions.items():
+                for polygon in region.each():
+                    component.add_polygon(
+                        [
+                            (x * self.dbu, y * self.dbu)
+                            for x, y in polygon.outer.points()
+                        ],
+                        layer=layer,
+                        holes=[
+                            [
+                                (x * self.dbu, y * self.dbu)
+                                for x, y in hole.points()
+                            ]
+                            for hole in polygon.holes
+                        ],
+                    )
+            component.name = cellname
+            return component
+        return component_from_regions(
+            regions, name=cellname, dbu=self.dbu
         )
 
-    def __delattr__(self, element) -> None:
+    def show(self, gdspath: PathType | None = None, **kwargs: Any) -> None:
+        """Show gds in a viewer."""
+        path = self.write_gds(gdspath)
+        gf.show(path)
+
+    def __delattr__(self, element: str) -> None:
         """Deletes a layer from the collection."""
         setattr(self, element, Region())

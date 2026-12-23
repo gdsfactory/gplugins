@@ -2,20 +2,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import klayout.db as pya
+import gdsfactory as gf
 from gdsfactory.component import Component
 
 
 def check_duplicated_cells(gdspath: Path | str):
-    """Reads cell and checks for duplicated cells.
+    """Reads a layout and checks for duplicated cells.
 
-    klayout will fail to load the layout if it finds any duplicated cells.
+    The gdsfactory reader raises if the layout contains duplicated cells.
 
     Args:
         gdspath: path to GDS or Component
     """
     if isinstance(gdspath, Component):
         gdspath = gdspath.write_gds()
-    layout = pya.Layout()
-    layout.read(str(gdspath))
-    return layout.top_cell()
+    return gf.import_gds(gdspath)
