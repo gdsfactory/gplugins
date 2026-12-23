@@ -152,7 +152,7 @@ def get_ports(child, parent=None):
         if parent is None:
             return {}
         p = gf.get_component(parent)
-        c = [r.parent for r in p.references if r.parent.name.startswith(child)][0]
+        c = [inst.cell for inst in p.insts if inst.cell.name.startswith(child)][0]
 
     ports1 = sort_ports(c.ports)
 

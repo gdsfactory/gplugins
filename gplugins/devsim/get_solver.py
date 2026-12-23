@@ -422,7 +422,7 @@ if __name__ == "__main__":
     )
 
     # We will restrict the physical mesh to a subset of layers:
-    layermap = gf.tech.LayerMap()
+    from gdsfactory.gpdk import LAYER as layermap
     physical_layer_stack = LayerStack(
         layers={
             k: get_layer_stack().layers[k]

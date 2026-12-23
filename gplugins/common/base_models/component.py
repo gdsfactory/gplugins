@@ -227,7 +227,7 @@ class LayeredComponentBase(BaseModel):
     def get_port_center(self, port: gf.Port) -> tuple[float, float, float]:
         layers = self.get_port_layers(port)
         return (
-            *port.dcenter,
+            *port.center,
             np.mean([self.get_layer_center(layer)[2] for layer in layers]),
         )
 

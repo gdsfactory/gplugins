@@ -283,11 +283,17 @@ def write_layer_definition(layers: dict[str, Layer]) -> list[str]:
     Args:
         layers: layer definitions can be dict, dataclass or pydantic BaseModel.
     """
-    layers = asdict(layers) if is_dataclass(layers) else layers
+    from gplugins.common.utils.layer_stack import resolve_layer_tuple
+
+    if is_dataclass(layers):
+        layer_map = asdict(layers)
+    elif hasattr(layers, "items"):
+        layer_map = dict(layers.items())
+    else:
+        layer_map = dict(layers)
     out = []
-    for layer in layers:
-        layer_name = str(layer)
-        layer_tuple = tuple(layer)
+    for layer_name, layer_spec in layer_map.items():
+        layer_tuple = resolve_layer_tuple(layer_spec)
         out += [f"{layer_name} = input({layer_tuple[0]}, {layer_tuple[1]})"]
     return out
 

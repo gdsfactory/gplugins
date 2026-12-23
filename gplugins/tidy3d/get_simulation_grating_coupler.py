@@ -427,7 +427,7 @@ def get_simulation_grating_coupler(
     waveguide_port_size = [size_x, size_y, size_z]
 
     xy_shifted = move_polar_rad_copy(
-        np.array(port.dcenter), angle=np.deg2rad(angle), length=port_waveguide_offset
+        np.array(port.center), angle=np.deg2rad(angle), length=port_waveguide_offset
     )
     waveguide_port_center = [xy_shifted[0], xy_shifted[1], (size_z) / 2]
 
@@ -454,7 +454,7 @@ def get_simulation_grating_coupler(
         )
 
     fiber_port = component_with_booleans.ports[fiber_port_name]
-    fiber_port_x = fiber_port.dcenter[0] + fiber_xoffset - component_with_booleans.x
+    fiber_port_x = fiber_port.center[0] + fiber_xoffset - component_with_booleans.x
 
     if not (-sim_size[0] / 2 <= fiber_port_x <= sim_size[0] / 2):
         xmin = float(np.round(-sim_size[0] / 2, 3))
