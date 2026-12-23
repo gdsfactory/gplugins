@@ -22,7 +22,8 @@ import pydantic.v1 as pydantic
 import tidy3d as td
 import xarray
 from gdsfactory import logger
-from gdsfactory.config import PATH
+
+from gplugins.common.config import PATH
 from pydantic.v1 import BaseModel
 from tidy3d.plugins import waveguide
 from tqdm.auto import tqdm

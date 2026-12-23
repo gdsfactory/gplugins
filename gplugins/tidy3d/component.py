@@ -158,10 +158,10 @@ class Tidy3DComponent(LayeredComponentBase):
 
             match size_mult:
                 case float():
-                    size = np.full(3, size_mult * port.dwidth)
+                    size = np.full(3, size_mult * port.width)
                 case tuple():
-                    size = np.full(3, size_mult[0] * port.dwidth)
-                    size[2] = size_mult[1] * port.dwidth
+                    size = np.full(3, size_mult[0] * port.width)
+                    size[2] = size_mult[1] * port.width
             size[axis] = 0
 
             if grid_eps is not None:
