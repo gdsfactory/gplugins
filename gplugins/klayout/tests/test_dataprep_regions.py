@@ -27,7 +27,6 @@ def region_collection() -> dp.RegionCollection:
     return dp.RegionCollection(gdspath)
 
 
-
 def test_size(mock_region) -> None:
     region = mock_region
     result = dp.size(region, 1)

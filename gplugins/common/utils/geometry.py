@@ -1,4 +1,4 @@
-"""Shapely helpers for gdsfactory 10 component geometry."""
+"""Geometry helpers built on gdsfactory's Rust region kernel."""
 
 from __future__ import annotations
 
@@ -6,41 +6,32 @@ from collections.abc import Sequence
 from typing import Any
 
 import gdsfactory as gf
-import shapely
-from gdsfactory.technology import DerivedLayer, LogicalLayer
-from shapely.geometry import MultiPolygon, Polygon
-from shapely.ops import unary_union
+from gdsfactory._gdsf import kernel
 
-from gplugins.common.utils.layer_stack import layer_polygons, resolve_layer_tuple
-
-
-def round_coordinates(geom: Any, ndigits: int = 4) -> Any:
-    """Round coordinates to ndigits to eliminate floating point errors."""
-
-    def _round_coords(x: float, y: float, z: float | None = None) -> list[float]:
-        x = round(x, ndigits)
-        y = round(y, ndigits)
-
-        if z is not None:
-            z = round(x, ndigits)
-
-        return [c for c in (x, y, z) if c is not None]
-
-    return shapely.ops.transform(_round_coords, geom)
+from gplugins.common.utils.layer_stack import resolve_layer_tuple
+from gplugins.common.utils.regions import (
+    component_layer_region,
+    region_to_polygons,
+    walks_to_region,
+)
 
 
-def _polygonal(geom: Any) -> Any:
-    """Keep only the polygonal parts of a geometry."""
-    if geom.geom_type in ("Polygon", "MultiPolygon"):
-        return geom
-    if geom.geom_type == "GeometryCollection":
-        polygons = [
-            part
-            for part in geom.geoms
-            if part.geom_type in ("Polygon", "MultiPolygon")
-        ]
-        return unary_union(polygons) if polygons else Polygon()
-    return Polygon()
+def region_to_shapely(
+    region: kernel.Region, dbu: float = 1e-3, simplify_tol: float = 0.0
+) -> Any:
+    """Convert a kernel Region to a shapely geometry at the shapely boundary."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    polygons = [
+        Polygon(outer, holes)
+        for outer, holes in region_to_polygons(region, dbu)
+        if len(outer) >= 3
+    ]
+    geometry = unary_union(polygons) if polygons else Polygon()
+    if simplify_tol > 0 and not geometry.is_empty:
+        return geometry.simplify(simplify_tol, preserve_topology=False)
+    return geometry
 
 
 def polygons_to_shapely(
@@ -49,21 +40,19 @@ def polygons_to_shapely(
     simplify_tol: float = 1e-4,
 ) -> Any:
     """Convert gdsfactory polygon walks into one merged shapely geometry."""
-    shapely_polygons = []
-    for walk in polygons:
-        if len(walk) < 3:
-            continue
-        polygon = _polygonal(Polygon(walk).buffer(0))
-        if polygon.is_empty:
-            continue
-        shapely_polygons.append(round_coordinates(polygon, round_tol))
+    return region_to_shapely(
+        walks_to_region(polygons), simplify_tol=simplify_tol
+    )
 
-    if not shapely_polygons:
-        return Polygon()
-    merged = unary_union(shapely_polygons)
-    if simplify_tol and simplify_tol > 0:
-        return merged.simplify(simplify_tol, preserve_topology=False)
-    return merged
+
+def layer_to_region(
+    component: gf.Component,
+    layer: object,
+    round_tol: int = 4,
+    simplify_tol: float = 1e-4,
+) -> kernel.Region:
+    """Convert one component layer expression to a merged kernel Region."""
+    return component_layer_region(component, layer)
 
 
 def layer_to_shapely_polygons(
@@ -73,9 +62,9 @@ def layer_to_shapely_polygons(
     simplify_tol: float = 1e-4,
 ) -> Any:
     """Convert one component layer expression to a merged shapely geometry."""
-    return polygons_to_shapely(
-        layer_polygons(component, layer),
-        round_tol=round_tol,
+    return region_to_shapely(
+        component_layer_region(component, layer),
+        dbu=component.kcl.dbu,
         simplify_tol=simplify_tol,
     )
 
@@ -86,52 +75,37 @@ def fuse_polygons(
     round_tol: int = 4,
     simplify_tol: float = 1e-4,
     offset_tol: float | None = None,
-) -> Any:
-    """Take all polygons from a layer and return a merged shapely geometry."""
-    return layer_to_shapely_polygons(
-        component,
-        layer,
-        round_tol=round_tol,
-        simplify_tol=simplify_tol,
-    )
+) -> kernel.Region:
+    """Take all polygons from a layer and return a merged kernel Region."""
+    return component_layer_region(component, layer)
 
 
-def region_to_shapely_polygons(region: Any) -> MultiPolygon:
-    """Convert a gdsfactory component or polygon lists to shapely polygons."""
+def region_to_shapely_polygons(region: Any) -> Any:
+    """Convert a gdsfactory component or kernel Region to shapely polygons."""
+    from shapely.geometry import MultiPolygon, Polygon
+
     if isinstance(region, gf.Component):
-        polygons = [
-            polygon
-            for layer_polys in region.get_polygons(merge=True, by="tuple").values()
-            for polygon in layer_polys
-        ]
-        geometry = polygons_to_shapely(polygons)
-        if geometry.geom_type == "MultiPolygon":
-            return geometry
-        if geometry.geom_type == "Polygon":
-            return MultiPolygon([geometry])
-        return MultiPolygon()
-    if hasattr(region, "each"):  # klayout Region
         polygons = []
-        for polygon in region.each():
-            exterior = [
-                (point.x / 1000, point.y / 1000)
-                for point in polygon.each_point_hull()
-            ]
-            holes = [
-                [
-                    (point.x / 1000, point.y / 1000)
-                    for point in polygon.each_point_hole(index)
-                ]
-                for index in range(polygon.holes())
-            ]
-            polygons.append(Polygon(exterior, holes))
-        return MultiPolygon(polygons)
-    geometry = polygons_to_shapely(list(region))
-    if geometry.geom_type == "MultiPolygon":
-        return geometry
-    if geometry.geom_type == "Polygon":
-        return MultiPolygon([geometry])
-    return MultiPolygon()
+        for layer_polygons in region.get_polygons(merge=True, by="tuple").values():
+            polygons.extend(
+                Polygon(walk).buffer(0) for walk in layer_polygons if len(walk) >= 3
+            )
+        from shapely.ops import unary_union
+
+        geometry = unary_union(polygons) if polygons else Polygon()
+    elif isinstance(region, kernel.Region):
+        polygons = [
+            Polygon(outer, holes)
+            for outer, holes in region_to_polygons(region)
+            if len(outer) >= 3
+        ]
+        from shapely.ops import unary_union
+
+        geometry = unary_union(polygons) if polygons else Polygon()
+    else:
+        geometry = region_to_shapely(walks_to_region(list(region)))
+    parts = list(getattr(geometry, "geoms", [geometry]))
+    return MultiPolygon([part for part in parts if part.geom_type == "Polygon"])
 
 
 def cleanup_component(
@@ -139,15 +113,14 @@ def cleanup_component(
     layer_stack: Any,
     round_tol: int = 2,
     simplify_tol: float = 1e-2,
-) -> dict[str, Any]:
-    """Process component polygons before meshing."""
+) -> dict[str, kernel.Region]:
+    """Process component polygons before meshing.
+
+    ``round_tol`` and ``simplify_tol`` are accepted for compatibility. Kernel
+    regions snap to the component database grid and are not simplified.
+    """
     return {
-        layername: layer_to_shapely_polygons(
-            component,
-            level,
-            round_tol=round_tol,
-            simplify_tol=simplify_tol,
-        )
+        layername: component_layer_region(component, level)
         for layername, level in layer_stack.layers.items()
         if level.layer is not None
     }
@@ -158,10 +131,11 @@ def cleanup_component_layermap(
     layermap: Any,
     round_tol: int = 2,
     simplify_tol: float = 1e-2,
-) -> dict[str, Any]:
+) -> dict[str, kernel.Region]:
     """Process component polygons before processing.
 
-    Uses layermap (design layers) names.
+    Uses layermap (design layers) names. ``round_tol`` and ``simplify_tol`` are
+    accepted for compatibility and ignored by the kernel region path.
 
     Args:
         component: gdsfactory component
@@ -175,12 +149,7 @@ def cleanup_component_layermap(
         layer_dict = vars(layermap)
 
     return {
-        layername: layer_to_shapely_polygons(
-            component,
-            resolve_layer_tuple(layer),
-            round_tol=round_tol,
-            simplify_tol=simplify_tol,
-        )
+        layername: component_layer_region(component, resolve_layer_tuple(layer))
         for layername, layer in layer_dict.items()
         if not layername.startswith("_")
     }

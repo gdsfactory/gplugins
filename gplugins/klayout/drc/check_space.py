@@ -42,7 +42,7 @@ def check_space(
         ignore_angle_deg: The angle above which no check is performed.
         other: The other region against which to check.
         whole_edges: If true, deliver the whole edges.
-        metrics: Specify the metrics type 'Euclidian, square'.
+        metrics: Specify the metrics type 'Euclidean, square'.
         min_projection: lower threshold of the projected length of one edge onto another.
         max_projection: upper limit of the projected length of one edge onto another.
 
@@ -50,7 +50,10 @@ def check_space(
     component = component_or_path_to_component(gdspath)
     region = component_layer_region(component, layer)
 
-    valid_metrics = {"Square": kernel.Metrics.Square, "Euclidean": kernel.Metrics.Euclidian}
+    valid_metrics = {
+        "Square": kernel.Metrics.Square,
+        "Euclidean": kernel.Metrics.Euclidian,
+    }
     if metrics not in valid_metrics:
         raise ValueError(f"metrics = {metrics!r} not in {list(valid_metrics)}")
 

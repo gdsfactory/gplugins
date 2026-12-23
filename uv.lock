@@ -1357,7 +1357,6 @@ dependencies = [
     { name = "pint" },
     { name = "pydantic" },
     { name = "scipy" },
-    { name = "shapely" },
     { name = "tqdm" },
     { name = "typer" },
     { name = "xarray" },
@@ -1370,7 +1369,6 @@ ansys = [
 ]
 comsol = [
     { name = "mph" },
-    { name = "shapely" },
 ]
 dev = [
     { name = "gmsh" },
@@ -1381,6 +1379,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-regressions" },
+    { name = "shapely" },
 ]
 devsim = [
     { name = "devsim" },
@@ -1418,7 +1417,6 @@ gfviz = [
     { name = "fastapi" },
     { name = "jinja2" },
     { name = "natsort" },
-    { name = "shapely" },
 ]
 klayout = [
     { name = "gitpython" },
@@ -1445,13 +1443,11 @@ meow = [
 meshwell = [
     { name = "gmsh" },
     { name = "meshwell" },
-    { name = "shapely" },
 ]
 path-length-analysis = [
     { name = "bokeh" },
     { name = "networkx" },
     { name = "numba" },
-    { name = "shapely" },
 ]
 sax = [
     { name = "sax" },
@@ -1531,11 +1527,7 @@ requires-dist = [
     { name = "sax", marker = "extra == 'sax'", specifier = ">=0.17,<0.19" },
     { name = "scikit-learn", marker = "extra == 'docs'" },
     { name = "scipy", specifier = "<2" },
-    { name = "shapely", specifier = "<3" },
-    { name = "shapely", marker = "extra == 'comsol'" },
-    { name = "shapely", marker = "extra == 'gfviz'" },
-    { name = "shapely", marker = "extra == 'meshwell'" },
-    { name = "shapely", marker = "extra == 'path-length-analysis'" },
+    { name = "shapely", marker = "extra == 'dev'", specifier = "<3" },
     { name = "sortedcontainers", marker = "extra == 'luminescent'" },
     { name = "tbump", marker = "extra == 'maintainer'" },
     { name = "tidy3d", marker = "extra == 'devsim'", specifier = ">=2.11.1,<2.13.0" },

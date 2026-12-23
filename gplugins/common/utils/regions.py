@@ -7,17 +7,24 @@ from typing import Any
 
 import gdsfactory as gf
 from gdsfactory._gdsf import kernel
+from gdsfactory.technology import DerivedLayer, LayerLevel, LogicalLayer
 
 from gplugins.common.utils.layer_stack import layer_polygons, resolve_layer_tuple
 
 type Coordinate = tuple[float, float]
 
 
+def _strip_closing(points: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    while len(points) > 1 and points[0] == points[-1]:
+        points = points[:-1]
+    return points
+
+
 def points_to_dbu(
     points: Iterable[Sequence[float]], dbu: float = 1e-3
 ) -> list[tuple[int, int]]:
     """Convert micron points to integer database units."""
-    return [(round(point[0] / dbu), round(point[1] / dbu)) for point in points]
+    return _strip_closing([(round(point[0] / dbu), round(point[1] / dbu)) for point in points])
 
 
 def points_to_um(
@@ -44,14 +51,58 @@ def walks_to_region(
     walks: Iterable[Sequence[Sequence[float]]], dbu: float = 1e-3
 ) -> kernel.Region:
     """Convert polygon boundary walks to a merged kernel Region."""
-    contours = []
+    region = kernel.Region()
     for walk in walks:
         points = points_to_dbu(walk, dbu)
         if len(points) >= 3:
-            contours.append(kernel.Contour(points))
-    if not contours:
+            # Each walk gets its own even-odd fill so holes encoded by touching
+            # contours work, then walks are unioned like the old shapely path.
+            walk_region = kernel.Region.from_walks(
+                [kernel.Contour(points)], kernel.FillRule.EvenOdd
+            )
+            region = region | walk_region
+    return region.merged() if not region.is_empty() else region
+
+
+def _layer_region(
+    component: gf.Component, layer: object, dbu: float
+) -> kernel.Region:
+    if layer is None:
         return kernel.Region()
-    return kernel.Region.from_walks(contours, kernel.FillRule.EvenOdd).merged()
+    if isinstance(layer, LayerLevel):
+        return _layer_region(component, layer.layer, dbu)
+    if isinstance(layer, LogicalLayer):
+        region = _layer_region(component, layer.layer, dbu)
+        for dx, dy, mode in zip(
+            layer.sizings_xoffsets,
+            layer.sizings_yoffsets,
+            layer.sizings_modes,
+            strict=False,
+        ):
+            if dx or dy:
+                region = region.sized(round(dx), round(dy), mode)
+        return region
+    if isinstance(layer, DerivedLayer):
+        first = _layer_region(component, layer.layer1, dbu)
+        second = _layer_region(component, layer.layer2, dbu)
+        operation = layer.operation
+        if operation in ("and", "&"):
+            return first & second
+        if operation in ("or", "|"):
+            return first | second
+        if operation in ("xor", "^"):
+            return first ^ second
+        if operation in ("not", "-"):
+            return first - second
+        raise ValueError(f"Unknown derived layer operation {operation!r}")
+    try:
+        layer_tuple = resolve_layer_tuple(layer)
+    except (KeyError, TypeError, ValueError):
+        return walks_to_region(layer_polygons(component, layer), dbu)
+    extracted = component.extract(layers=[layer_tuple])
+    return polygon_contours_to_region(
+        extracted.polygon_contours(layer_tuple, exact=True), dbu
+    )
 
 
 def component_layer_region(
@@ -59,15 +110,7 @@ def component_layer_region(
 ) -> kernel.Region:
     """Return the merged kernel Region of one layer of a component."""
     dbu = component.kcl.dbu if dbu is None else dbu
-    try:
-        layer_tuple = resolve_layer_tuple(layer)
-    except (KeyError, TypeError, ValueError):
-        return walks_to_region(layer_polygons(component, layer), dbu)
-
-    extracted = component.extract(layers=[layer_tuple])
-    return polygon_contours_to_region(
-        extracted.polygon_contours(layer_tuple, exact=True), dbu
-    )
+    return _layer_region(component, layer, dbu)
 
 
 def component_regions(
@@ -88,14 +131,20 @@ def component_regions(
     }
 
 
+def _open_ring(points: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    return _strip_closing(points)
+
+
 def region_to_polygons(
     region: kernel.Region, dbu: float = 1e-3
 ) -> list[tuple[list[Coordinate], list[list[Coordinate]]]]:
     """Return exterior and hole coordinates in microns for each region polygon."""
     polygons = []
     for polygon in region.each():
-        outer = points_to_um(polygon.outer.points(), dbu)
-        holes = [points_to_um(hole.points(), dbu) for hole in polygon.holes]
+        outer = points_to_um(_open_ring(polygon.outer.points()), dbu)
+        holes = [
+            points_to_um(_open_ring(hole.points()), dbu) for hole in polygon.holes
+        ]
         polygons.append((outer, holes))
     return polygons
 
@@ -239,3 +288,15 @@ def representative_point(
             if xs[index + 1] - xs[index] > 1e-9:
                 return ((xs[index] + xs[index + 1]) / 2, y)
     return ((min(p[0] for p in outer) + max(p[0] for p in outer)) / 2, ymin)
+
+
+
+def region_representative_point(
+    region: kernel.Region, dbu: float = 1e-3
+) -> Coordinate:
+    """Return a point inside the first polygon of a non-empty region."""
+    polygons = region_to_polygons(region, dbu)
+    if not polygons:
+        raise ValueError("Cannot find a representative point in an empty region")
+    outer, holes = polygons[0]
+    return representative_point(outer, holes)

@@ -21,7 +21,7 @@ def get_l2n(
     Args:
         gdspath: Path to the GDS file.
         klayout_tech_path: Accepted for compatibility; connectivity comes from the active gdsfactory technology.
-        include_labels: Whether to include labels in the netlist connected as individual nets.
+        include_labels: Whether labels name the nets containing them.
 
     Returns:
         LayoutToNetlist: The layout-to-netlist object.

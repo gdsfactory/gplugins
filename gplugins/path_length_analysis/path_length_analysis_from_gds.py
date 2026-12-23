@@ -6,13 +6,15 @@ from typing import Any
 import gdsfactory as gf
 import matplotlib.pyplot as plt
 import numpy as np
-import shapely as sh
-import shapely.ops as ops
 from gdsfactory import logger
+from gdsfactory._gdsf import kernel
 from scipy.spatial import Voronoi, distance, voronoi_plot_2d
-from shapely.geometry import LineString, Point, Polygon
-from shapely.ops import split, unary_union
 
+from gplugins.common.utils.regions import (
+    component_layer_region,
+    point_in_polygon,
+    region_to_polygons,
+)
 from gplugins.path_length_analysis.utils import (
     filter_points_by_std_distance,
     resample_polygon_points_w_interpolator,
@@ -64,7 +66,7 @@ def _check_midpoint_found(inner_points, outer_points, port_list) -> bool:
 
 
 def centerline_voronoi_2_ports(
-    poly: Polygon,
+    poly,
     port_list: list[gf.Port],
     plot: bool = False,
 ) -> np.ndarray:
@@ -73,7 +75,7 @@ def centerline_voronoi_2_ports(
     This function uses Voronoi tessellation to find the centerline of a polygon.
 
     Args:
-        poly: The shapely Polygon representing the waveguide or structure.
+        poly: The polygon representing the waveguide or structure.
         port_list: List of two ports (gf.Port objects) corresponding to the start and end ports of the polygon.
         plot: If True, plots the Voronoi diagram and the centerline.
 
@@ -85,13 +87,12 @@ def centerline_voronoi_2_ports(
             "port_list must be a list of 2 ports, got: "
             f"{port_list} with length {len(port_list)}"
         )
-    points = np.asarray(poly.exterior.coords)[:-1]
+    outer, holes = poly
+    points = np.asarray(outer)
     if len(points) < 3:
         raise ValueError(
             "The polygon must have at least 3 points to compute a centerline."
         )
-    points = np.vstack((points, points[0]))
-    shapely_poly_original = sh.Polygon(points)
 
     port_widths = []
     for port in port_list:
@@ -119,7 +120,7 @@ def centerline_voronoi_2_ports(
         [
             v
             for v in voronoi.vertices
-            if shapely_poly_original.contains(Point(v))
+            if point_in_polygon((v[0], v[1]), outer, holes)
         ]
     )
 
@@ -143,7 +144,7 @@ def centerline_voronoi_2_ports(
     centerline = (centerline[::2] + centerline[1::2]) / 2
 
     centerline = np.array(
-        [v for v in centerline if shapely_poly_original.contains(Point(v))]
+        [v for v in centerline if point_in_polygon((v[0], v[1]), outer, holes)]
     )
 
     centerline = np.vstack(
@@ -164,7 +165,7 @@ def centerline_single_poly_2_ports(poly, under_sampling, port_list) -> np.ndarra
 
     We assume that the ports are at min_x and max_x respectively.
     """
-    exterior = np.asarray(poly.exterior.coords)[:-1]
+    exterior = np.asarray(poly[0])
     xs = exterior[:, 0]
     ys = exterior[:, 1]
     points = np.column_stack((xs, ys))
@@ -341,6 +342,21 @@ def centerline_single_poly_2_ports(poly, under_sampling, port_list) -> np.ndarra
     return centerline
 
 
+def _orient_clockwise(ring):
+    """Orient a ring clockwise while keeping its first vertex first."""
+    points = list(ring)
+    if len(points) < 3:
+        return points
+    signed = sum(
+        points[index][0] * points[(index + 1) % len(points)][1]
+        - points[(index + 1) % len(points)][0] * points[index][1]
+        for index in range(len(points))
+    )
+    if signed > 0:
+        return [points[0], *reversed(points[1:])]
+    return points
+
+
 def extract_paths(
     component: gf.Component,
     layer: tuple[int, int] = (1, 0),
@@ -403,18 +419,13 @@ def extract_paths(
             "The specified component does not have ports - path length extraction will not work."
         )
 
-    raw_polygons = component.get_polygons(
-        merge=True, by="tuple", layers=[layer]
-    ).get(layer, [])
+    dbu = component.kcl.dbu
+    region = component_layer_region(component, layer, dbu=dbu)
     shapely_polys = [
-        Polygon(walk).buffer(0) for walk in raw_polygons if len(walk) >= 3
+        (_orient_clockwise(outer), holes)
+        for outer, holes in region_to_polygons(region, dbu)
     ]
-    merged = unary_union(shapely_polys) if shapely_polys else Polygon()
-    polys = [
-        polygon
-        for polygon in getattr(merged, "geoms", [merged])
-        if polygon.geom_type == "Polygon" and not polygon.is_empty
-    ]
+    polys = shapely_polys
 
     paths: dict[str, gf.Path] = dict()
 
@@ -422,7 +433,22 @@ def extract_paths(
         poly = polys[0]
 
         if n_ports == 2:
-            is_box = poly.equals(poly.envelope) and len(poly.exterior.coords) == 5
+            outer = np.asarray(poly[0])
+            bbox = (
+                outer[:, 0].min(),
+                outer[:, 1].min(),
+                outer[:, 0].max(),
+                outer[:, 1].max(),
+            )
+            area = abs(
+                np.sum(
+                    outer[:, 0] * np.roll(outer[:, 1], -1)
+                    - np.roll(outer[:, 0], -1) * outer[:, 1]
+                )
+                / 2
+            )
+            bbox_area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1])
+            is_box = len(outer) == 4 and abs(area - bbox_area) < 1e-9
             if is_box:
                 centerline = centerline_single_poly_2_ports(poly, 1, ports_list)
             else:
@@ -436,28 +462,48 @@ def extract_paths(
             paths[f"{ports_list[0].name};{ports_list[1].name}"] = gf.Path(centerline)
 
         else:
-            y_val = (poly.bounds[1] + poly.bounds[3]) / 2
-            slice_line = LineString(
-                [
-                    [poly.bounds[0], y_val],
-                    [poly.bounds[2], y_val],
-                ]
+            outer = np.asarray(poly[0])
+            ymin, ymax = outer[:, 1].min(), outer[:, 1].max()
+            xmin, xmax = outer[:, 0].min(), outer[:, 0].max()
+            y_val = (ymin + ymax) / 2
+            split_dbu = round(y_val / dbu)
+            x0, x1 = round(xmin / dbu) - 1, round(xmax / dbu) + 1
+            y0, y1 = round(ymin / dbu) - 1, round(ymax / dbu) + 1
+            lower = region & kernel.Region(
+                [kernel.Polygon([(x0, y0), (x1, y0), (x1, split_dbu), (x0, split_dbu)])]
             )
-            split_polys = split(poly, slice_line)
+            upper = region & kernel.Region(
+                [kernel.Polygon([(x0, split_dbu), (x1, split_dbu), (x1, y1), (x0, y1)])]
+            )
             polys = [
-                polygon
-                for polygon in split_polys.geoms
-                if polygon.geom_type == "Polygon" and not polygon.is_empty
+                (_orient_clockwise(outer), holes)
+                for outer, holes in (
+                    region_to_polygons(lower, dbu) + region_to_polygons(upper, dbu)
+                )
             ]
 
     if len(polys) > 1:
         all_ports: list[gf.Port] = []
 
         for poly in polys:
+            poly_region = kernel.Region(
+                [
+                    kernel.Polygon(
+                        [(round(x / dbu), round(y / dbu)) for x, y in poly[0]],
+                        [
+                            [(round(x / dbu), round(y / dbu)) for x, y in hole]
+                            for hole in poly[1]
+                        ],
+                    )
+                ]
+            ).sized(max(1, round(0.005 / dbu)))
             ports_poly = [
                 port
                 for port in ports_list
-                if poly.buffer(0.005).covers(Point(port.center))
+                if poly_region.point_in_region(
+                    (round(port.center[0] / dbu), round(port.center[1] / dbu))
+                )
+                != kernel.PointLocation.Outside
             ]
             if len(ports_poly) == 2:
                 # Each polygon has two ports - simple case
@@ -535,10 +581,11 @@ def extract_paths(
                         ]
 
                         # Find the point closest to the center of the polygon
+                        poly_outer = np.asarray(poly[0])
                         center = np.array(
                             [
-                                (poly.bounds[0] + poly.bounds[2]) / 2,
-                                (poly.bounds[1] + poly.bounds[3]) / 2,
+                                (poly_outer[:, 0].min() + poly_outer[:, 0].max()) / 2,
+                                (poly_outer[:, 1].min() + poly_outer[:, 1].max()) / 2,
                             ]
                         )
 
@@ -600,7 +647,7 @@ def extract_paths(
     if plot:
         plt.figure()
         for polygon in shapely_polys:
-            coords = np.asarray(polygon.exterior.coords)
+            coords = np.asarray(polygon[0])
             plt.plot(coords[:, 0], coords[:, 1], "x")
         for ports, centerline in paths.items():
             points_array = np.asarray(centerline.points)
@@ -620,7 +667,7 @@ def extract_paths(
         if ev_paths is not None:
             plt.figure()
             for polygon in shapely_polys:
-                coords = np.asarray(polygon.exterior.coords)
+                coords = np.asarray(polygon[0])
                 plt.plot(coords[:, 0], coords[:, 1], "x")
             for ports, centerline in ev_paths.items():
                 points_array = np.asarray(centerline.points)

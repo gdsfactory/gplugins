@@ -5,6 +5,55 @@ from collections.abc import MutableMapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+_NON_SUBCIRCUIT_NET_COUNTS = {
+    "B": 2,
+    "C": 2,
+    "D": 2,
+    "E": 4,
+    "F": 2,
+    "G": 4,
+    "H": 2,
+    "I": 2,
+    "J": 3,
+    "L": 2,
+    "M": 4,
+    "Q": 3,
+    "R": 2,
+    "S": 4,
+    "V": 2,
+    "W": 2,
+}
+
+_SPICE_SUFFIXES = {
+    "f": 1e-15,
+    "p": 1e-12,
+    "n": 1e-9,
+    "u": 1e-6,
+    "m": 1e-3,
+    "k": 1e3,
+    "meg": 1e6,
+    "g": 1e9,
+    "t": 1e12,
+}
+
+
+def _parse_number(value: str) -> Any:
+    try:
+        return int(value)
+    except ValueError:
+        pass
+    try:
+        return float(value)
+    except ValueError:
+        pass
+    for suffix in sorted(_SPICE_SUFFIXES, key=len, reverse=True):
+        if value.lower().endswith(suffix):
+            try:
+                return float(value[: -len(suffix)]) * _SPICE_SUFFIXES[suffix]
+            except ValueError:
+                break
+    return value
+
 
 @dataclass
 class ParsedElement:
@@ -33,28 +82,31 @@ class NetlistSpiceReaderDelegate:
         return False
 
     def parse_element(self, s: str, element: str) -> ParsedElement:
+        if "$" in s:
+            s, *_ = s.split("$")
         tokens = s.split()
         parameters: dict[str, Any] = {}
         remaining: list[str] = []
         for token in tokens:
             if "=" in token:
                 key, value = token.split("=", 1)
-                try:
-                    parsed_value: Any = float(value) if "." in value else int(value)
-                except ValueError:
-                    parsed_value = value
-                parameters[key] = parsed_value
+                parameters[key] = _parse_number(value)
             else:
                 remaining.append(token)
-        if element.upper() == "X":
+        element = element.upper()
+        if element == "X":
             if not remaining:
                 return ParsedElement([], "", parameters)
             model_name = remaining[-1].upper()
             net_names = remaining[:-1]
         else:
-            model_name = remaining[0].upper() if remaining else ""
-            net_names = remaining[1:]
-        return ParsedElement(net_names=net_names, model_name=model_name, parameters=parameters)
+            net_count = _NON_SUBCIRCUIT_NET_COUNTS.get(element, 2)
+            net_names = remaining[:net_count]
+            model_tokens = remaining[net_count:]
+            model_name = model_tokens[-1].upper() if model_tokens else ""
+        return ParsedElement(
+            net_names=net_names, model_name=model_name, parameters=parameters
+        )
 
 
 class NoCommentReader(NetlistSpiceReaderDelegate):
@@ -71,13 +123,16 @@ class NoCommentReader(NetlistSpiceReaderDelegate):
         return parsed
 
 
-class CalibreSpiceReader(NetlistSpiceReaderDelegate, NetlistSpiceReaderDelegateWithStrings):
+class CalibreSpiceReader(
+    NetlistSpiceReaderDelegate, NetlistSpiceReaderDelegateWithStrings
+):
     """SPICE reader for Calibre LVS extraction output."""
 
     n_nodes: int = 0
     calibre_location_pattern: str = r"\$X=(-?\d+) \$Y=(-?\d+)"
 
     def __init__(self) -> None:
+        """Initializes the reader."""
         self._integer_to_string_map: MutableMapping[int, str] = {}
 
     @property
@@ -128,13 +183,21 @@ class GdsfactorySpiceReader(CalibreSpiceReader):
         components_as_subcircuits: Sequence[str] | None = None,
         components_as_devices: Sequence[str] | None = None,
     ) -> None:
+        """Initializes the reader.
+
+        Args:
+            components_as_subcircuits: component names kept as subcircuits.
+            components_as_devices: component names parsed as devices. Defaults to all gdsfactory components.
+        """
         super().__init__()
+        if components_as_devices is None:
+            import gdsfactory as gf
+
+            components_as_devices = gf.components.__all__
         self.components_as_subcircuits = [
             cell.casefold() for cell in (components_as_subcircuits or [])
         ]
-        self.components_as_devices = [
-            cell.casefold() for cell in (components_as_devices or __import__("gdsfactory").components.__all__)
-        ]
+        self.components_as_devices = [cell.casefold() for cell in components_as_devices]
 
     def wants_subcircuit(self, name: str) -> bool:
         """Model all basic gdsfactory components as devices in order to support parameters."""

@@ -39,7 +39,7 @@ def calculate_density(
         layer (Layer): The layer for which to calculate density (layer number, datatype).
         cellname (str | None, optional): The name of the cell to consider for the density heatmap. Defaults to all top cells.
         tile_size (Tuple, optional): The size of the tiles (width, height) in microns. Defaults to (200, 200).
-        threads (int, optional): The number of threads to use for processing. Defaults to total number of threads.
+        threads (int, optional): Accepted for compatibility. The kernel calculation runs serially.
 
     Returns:
         list: A list of tuples, each containing the center x-coordinate, center y-coordinate, and density of each tile.
@@ -69,11 +69,7 @@ def calculate_density(
             x0 = round((cx - tile_width / 2) / dbu)
             x1 = round((cx + tile_width / 2) / dbu)
             tile = kernel.Region(
-                [
-                    kernel.Polygon(
-                        [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-                    )
-                ]
+                [kernel.Polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])]
             )
             density = (region & tile).area() * dbu**2 / tile_area
             density_data.append((cx, cy, density))
@@ -300,8 +296,8 @@ def plot_density_heatmap(
         gdspath (Path): The path to the GDS file for which the density heatmap is to be plotted.
         layer (Layer): The specific layer within the GDS file for which the density heatmap is to be generated.
         cellname (str | None, optional): The name of the cell to consider for the density heatmap. Defaults to all top cells.
-        tile_size (Tuple, optional): The dimensions (width, height) of each tile, in database units, used for density calculation. Defaults to (200, 200).
-        threads (int, optional): The number of threads to utilize for processing the density calculations. Defaults to the total number of threads.
+        tile_size (Tuple, optional): The dimensions (width, height) of each tile, in microns, used for density calculation. Defaults to (200, 200).
+        threads (int, optional): Accepted for compatibility. The kernel calculation runs serially.
         cmap (Colormap, optional): The matplotlib colormap to use for the heatmap. Defaults to cm.Reds.
         title (str | None, optional): The title for the heatmap plot. If None, a default title is generated based on layer and tile size. Defaults to None.
         visualize_with_full_gds (bool, optional): Flag indicating whether to consider the full extent of the GDS file for plotting. Defaults to True.

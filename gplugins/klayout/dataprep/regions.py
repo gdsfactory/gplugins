@@ -13,6 +13,7 @@ from gdsfactory.typings import PathType
 from gplugins.common.utils.regions import (
     component_from_regions,
     component_layer_region,
+    region_to_polygons,
 )
 
 _UNITS_PER_UM = 1e3
@@ -22,7 +23,18 @@ def _unwrap(region: kernel.Region | Region) -> kernel.Region:
     return region._region if isinstance(region, Region) else region
 
 
-def size(region: kernel.Region | Region, offset: float, dbu: float = _UNITS_PER_UM) -> Region:
+def _region_dbu(*regions: kernel.Region | Region) -> float:
+    for region in regions:
+        if isinstance(region, Region):
+            return region.dbu
+    return _UNITS_PER_UM
+
+
+def size(
+    region: kernel.Region | Region, offset: float, dbu: float | None = None
+) -> Region:
+    if dbu is None:
+        dbu = _region_dbu(region)
     return Region(
         _unwrap(region).dup().sized(round(offset * dbu)),
         dbu=dbu,
@@ -32,17 +44,21 @@ def size(region: kernel.Region | Region, offset: float, dbu: float = _UNITS_PER_
 def boolean_or(
     region1: kernel.Region | Region, region2: kernel.Region | Region
 ) -> Region:
-    return Region(_unwrap(region1) | _unwrap(region2))
+    return Region(
+        _unwrap(region1) | _unwrap(region2), dbu=_region_dbu(region1, region2)
+    )
 
 
 def boolean_not(
     region1: kernel.Region | Region, region2: kernel.Region | Region
 ) -> Region:
-    return Region(_unwrap(region1) - _unwrap(region2))
+    return Region(
+        _unwrap(region1) - _unwrap(region2), dbu=_region_dbu(region1, region2)
+    )
 
 
 def copy(region: kernel.Region | Region) -> Region:
-    return Region(_unwrap(region).dup())
+    return Region(_unwrap(region).dup(), dbu=_region_dbu(region))
 
 
 def _is_layer(value: Any) -> bool:
@@ -65,8 +81,16 @@ class Region:
         self,
         region: kernel.Region | Region | None = None,
         *,
-        dbu: float = _UNITS_PER_UM,
+        dbu: float | None = None,
     ) -> None:
+        """Initializes the region wrapper.
+
+        Args:
+            region: kernel Region, wrapper Region, or polygon points.
+            dbu: database units per micron for offset arithmetic.
+        """
+        if dbu is None:
+            dbu = region.dbu if isinstance(region, Region) else _UNITS_PER_UM
         if isinstance(region, Region):
             self._region = region._region
         elif isinstance(region, kernel.Region):
@@ -83,18 +107,25 @@ class Region:
         return self._region
 
     def __bool__(self) -> bool:
+        """Returns whether the region has any polygons."""
         return not self._region.is_empty()
 
     def __len__(self) -> int:
+        """Returns the number of polygons in the region."""
         return len(self._region)
 
     def __iter__(self):
+        """Iterates over the polygons in the region."""
         return iter(self._region)
 
     def __getitem__(self, index: int):
+        """Returns the polygon at index."""
         return self._region[index]
 
     def __getattr__(self, name: str) -> Any:
+        """Delegates other attributes to the kernel region."""
+        if name == "_region":
+            raise AttributeError(name)
         attribute = getattr(self._region, name)
         if not callable(attribute):
             return attribute
@@ -113,7 +144,7 @@ class Region:
         return self
 
     def __isub__(self, offset: float | int) -> Region:
-        """Adds an offset to the layer."""
+        """Subtracts an offset from the layer."""
         self._region = size(self, -offset, self.dbu)._region
         return self
 
@@ -150,6 +181,7 @@ class RegionCollection:
     def __init__(self, gdspath: PathType, cell_name: str | None = None) -> None:
         """Initializes the RegionCollection."""
         self.gdspath = str(gdspath)
+        self.cell_name = cell_name
         self.component = gf.import_gds(self.gdspath, cellname=cell_name)
         self.regions: dict[tuple[int, int], Region] = {}
         self.dbu = self.component.kcl.dbu
@@ -194,28 +226,14 @@ class RegionCollection:
             if gdspath is not None
             else Path(tempfile.gettempdir()) / "out.gds"
         )
-        regions = {
-            layer: region.region for layer, region in self.regions.items()
-        }
+        regions = {layer: region.region for layer, region in self.regions.items()}
         if keep_original:
-            output = gf.import_gds(self.gdspath)
-            output = output.copy() if hasattr(output, "copy") else output
-            layers = [
-                gf.get_layer_tuple(layer) for layer in self.regions
-            ]
+            output = gf.import_gds(self.gdspath, cellname=self.cell_name)
+            layers = [gf.get_layer_tuple(layer) for layer in self.regions]
             output.remove_layers(layers=layers, recursive=True)
             for layer, region in regions.items():
-                for outer, holes in (
-                    (polygon.outer, polygon.holes) for polygon in region.each()
-                ):
-                    output.add_polygon(
-                        [(x * self.dbu, y * self.dbu) for x, y in outer.points()],
-                        layer=layer,
-                        holes=[
-                            [(x * self.dbu, y * self.dbu) for x, y in hole.points()]
-                            for hole in holes
-                        ],
-                    )
+                for outer, holes in region_to_polygons(region, self.dbu):
+                    output.add_polygon(outer, layer=layer, holes=holes)
         else:
             output = component_from_regions(
                 regions,
@@ -228,41 +246,24 @@ class RegionCollection:
         return outpath
 
     def plot(self) -> gf.Component:
-        """Return the loaded component."""
-        return self.component
+        """Return the component with the explicit regions applied."""
+        return self.get_component(keep_original=True, cellname=self.component.name)
 
     def get_component(
         self, keep_original: bool = True, cellname: str = "Unnamed"
     ) -> gf.Component:
         """Returns a gdsfactory Component holding the explicit regions."""
-        regions = {
-            layer: region.region for layer, region in self.regions.items()
-        }
+        regions = {layer: region.region for layer, region in self.regions.items()}
         if keep_original:
-            component = gf.import_gds(self.gdspath)
+            component = gf.import_gds(self.gdspath, cellname=self.cell_name)
             layers = [gf.get_layer_tuple(layer) for layer in self.regions]
             component.remove_layers(layers=layers, recursive=True)
             for layer, region in regions.items():
-                for polygon in region.each():
-                    component.add_polygon(
-                        [
-                            (x * self.dbu, y * self.dbu)
-                            for x, y in polygon.outer.points()
-                        ],
-                        layer=layer,
-                        holes=[
-                            [
-                                (x * self.dbu, y * self.dbu)
-                                for x, y in hole.points()
-                            ]
-                            for hole in polygon.holes
-                        ],
-                    )
+                for outer, holes in region_to_polygons(region, self.dbu):
+                    component.add_polygon(outer, layer=layer, holes=holes)
             component.name = cellname
             return component
-        return component_from_regions(
-            regions, name=cellname, dbu=self.dbu
-        )
+        return component_from_regions(regions, name=cellname, dbu=self.dbu)
 
     def show(self, gdspath: PathType | None = None, **kwargs: Any) -> None:
         """Show gds in a viewer."""

@@ -28,3 +28,21 @@ def test_CalibreSpiceReader(
     parsed = reader.parse_element(s, element)
     assert set(parsed.net_names) == expected_nets
     assert parsed.model_name == expected_name.upper()
+
+
+@pytest.mark.parametrize(
+    "s,element,expected_name,expected_nets",
+    [
+        ("a b 1k", "R", "1K", {"a", "b"}),
+        ("d g s b nch W=2u L=1e-6", "M", "NCH", {"d", "g", "s", "b"}),
+        ("c b e npn", "Q", "NPN", {"c", "b", "e"}),
+    ],
+)
+def test_parse_non_subcircuit_elements(
+    s: str, element: str, expected_name: str, expected_nets: set[str]
+) -> None:
+    reader = CalibreSpiceReader()
+    parsed = reader.parse_element(s, element)
+    assert set(parsed.net_names) == expected_nets
+    assert parsed.model_name == expected_name
+    assert parsed.parameters.get("W") in (None, 2e-6)

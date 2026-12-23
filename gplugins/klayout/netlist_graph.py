@@ -1,9 +1,7 @@
 import itertools
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import gdsfactory as gf
 import networkx as nx
 from gdsfactory import logger
 from gdsfactory.typings import PathType
@@ -98,35 +96,59 @@ def _logical_spice_lines(text: str) -> list[str]:
     return lines
 
 
-def _graph_from_spice(text: str) -> nx.Graph:
+def _graph_from_spice(
+    text: str,
+    spice_reader: NetlistSpiceReaderDelegate,
+    top_cell: str | None = None,
+) -> nx.Graph:
     G = nx.Graph()
     nets_used: set[str] = set()
+    current_circuit: str | None = None
     for line in _logical_spice_lines(text):
         upper = line.upper()
-        if upper.startswith(".SUBCKT") or upper.startswith(".ENDS"):
+        if upper.startswith(".SUBCKT"):
+            tokens = line.split()
+            current_circuit = tokens[1] if len(tokens) > 1 else None
+            continue
+        if upper.startswith(".ENDS"):
+            current_circuit = None
+            continue
+        if line.startswith("."):
+            continue
+        if (
+            top_cell is not None
+            and current_circuit is not None
+            and current_circuit.casefold() != top_cell.casefold()
+        ):
             continue
         tokens = line.split()
-        if not tokens:
-            continue
-        element = tokens[0][0].upper()
         if len(tokens) < 3:
             continue
-        parameters = [token for token in tokens[3:] if "=" in token]
-        non_parameters = [token for token in tokens[1:] if "=" not in token]
-        if len(non_parameters) < 2:
+        element = tokens[0][0].upper()
+        parsed = spice_reader.parse_element(line[len(tokens[0]) :].strip(), element)
+        if not parsed.net_names:
             continue
-        model_name = non_parameters[-1]
-        nets = non_parameters[:-1]
-        node_name = f"x{tokens[0][1:]}_{model_name}" if element == "X" else f"{element}{tokens[0][1:]}_{model_name}"
+        instance_name = tokens[0][1:]
+        model_name = parsed.model_name
+        if element == "X":
+            node_name = (
+                f"x{instance_name}_{model_name}" if model_name else f"x{instance_name}"
+            )
+        else:
+            node_name = (
+                f"{element}{instance_name}_{model_name}"
+                if model_name
+                else f"{element}{instance_name}"
+            )
         while node_name in G:
             node_name += "_"
         G.add_node(node_name)
-        for net in nets:
+        for net in parsed.net_names:
             G.add_edge(node_name, net)
             nets_used.add(net)
-        for parameter in parameters:
-            key, value = parameter.split("=", 1)
-            G.nodes[node_name][key] = value
+        for key, value in parsed.parameters.items():
+            if value is not None:
+                G.nodes[node_name][key] = value
     for net in nets_used:
         G.nodes[net]["is_net"] = True
     return G
@@ -142,12 +164,16 @@ def networkx_from_spice(
 ) -> nx.Graph:
     """Returns a networkx Graph from a SPICE netlist file or layout netlist file."""
     path = Path(filepath)
+    if isinstance(spice_reader, type):
+        spice_reader_instance = spice_reader(**kwargs)
+    else:
+        spice_reader_instance = spice_reader
     match path.suffix:
         case ".l2n" | ".txt" | ".cir" | ".sp" | ".spi" | ".spice":
-            G = _graph_from_spice(path.read_text())
+            G = _graph_from_spice(path.read_text(), spice_reader_instance, top_cell)
         case _:
             logger.warning("Assuming file is SPICE netlist")
-            G = _graph_from_spice(path.read_text())
+            G = _graph_from_spice(path.read_text(), spice_reader_instance, top_cell)
     if not include_labels:
         for node in [node for node in G.nodes if G.nodes[node].get("is_net")]:
             connections = list(G.neighbors(node))

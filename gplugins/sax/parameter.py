@@ -2,13 +2,11 @@ from typing import Any
 
 import gdsfactory as gf
 import numpy as np
-import shapely
 from gdsfactory.pdk import get_layer_stack
 from gdsfactory.technology import LayerStack
-from shapely.affinity import translate
-from shapely.ops import unary_union
 
 from gplugins.common.utils.layer_stack import resolve_layer_tuple
+from gplugins.common.utils.regions import component_layer_region, region_to_polygons
 
 
 class Parameter:
@@ -133,39 +131,33 @@ class LithoParameter(Parameter):
                 'LithoParameter requires type = "layer_dilation_erosion", "layer_x_offset", "layer_y_offset", or "layer_round_corners"'
             )
 
-    def layer_dilation_erosion(self, component, dilation_value):
+    def _replace_layer(self, component, region) -> gf.Component:
         temp_component = gf.Component()
+        dbu = component.kcl.dbu
+        target_layer_tuple = resolve_layer_tuple(self.layer)
+        target_layer = None
         for layer, layer_polygons in component.get_polygons_points(by="tuple").items():
-            if layer == self.layer:
-                # Make sure all layer polygons are fused properly
-                shapely_polygons = [
-                    shapely.geometry.Polygon(polygon) for polygon in layer_polygons
-                ]
-                shapely_polygons = unary_union(shapely_polygons)
-                # Apply transformation
-                for shapely_polygon in (
-                    shapely_polygons.geoms
-                    if hasattr(shapely_polygons, "geoms")
-                    else [shapely_polygons]
-                ):
-                    buffered_polygons = shapely_polygon.buffer(
-                        dilation_value, join_style=2
-                    )
-                    for buffered_polygon in (
-                        buffered_polygons.geoms
-                        if hasattr(buffered_polygons, "geoms")
-                        else [buffered_polygons]
-                    ):
-                        coords_tuple = tuple(
-                            map(tuple, buffered_polygon.exterior.coords)
-                        )
-                        temp_component.add_polygon(coords_tuple, layer=layer)
+            if tuple(layer) == target_layer_tuple:
+                target_layer = layer
+                for outer, holes in region_to_polygons(region, dbu):
+                    temp_component.add_polygon(outer, layer=layer, holes=holes)
             else:
-                for poly in layer_polygons:
-                    temp_component.add_polygon(poly, layer=layer)
+                for polygon in layer_polygons:
+                    temp_component.add_polygon(polygon, layer=layer)
+        if target_layer is None and not region.is_empty():
+            for outer, holes in region_to_polygons(region, dbu):
+                temp_component.add_polygon(outer, layer=target_layer_tuple, holes=holes)
+        return temp_component
+
+    def layer_dilation_erosion(self, component, dilation_value):
+        dbu = component.kcl.dbu
+        region = component_layer_region(component, self.layer, dbu=dbu)
+        region = region.sized(round(dilation_value / dbu), 2)
+        temp_component = self._replace_layer(component, region)
         ports = []
+        target_layer_tuple = resolve_layer_tuple(self.layer)
         for port in component.ports:
-            if tuple(port.layer) == self.layer:
+            if tuple(port.layer) == target_layer_tuple:
                 radians = np.radians(port.orientation)
                 port = gf.Port(
                     port=port,
@@ -180,22 +172,14 @@ class LithoParameter(Parameter):
         return temp_component
 
     def layer_x_offset(self, component, offset_value):
-        temp_component = gf.Component()
-        for layer, layer_polygons in component.get_polygons_points(by="tuple").items():
-            for layer_polygon in layer_polygons:
-                if layer == self.layer:
-                    shapely_polygon = shapely.geometry.Polygon(layer_polygon)
-                    translated_polygon = translate(
-                        shapely_polygon, xoff=offset_value, yoff=0.0
-                    )
-
-                    coords_tuple = tuple(map(tuple, translated_polygon.exterior.coords))
-                    temp_component.add_polygon(coords_tuple, layer=layer)
-                else:
-                    temp_component.add_polygon(layer_polygon, layer=layer)
+        dbu = component.kcl.dbu
+        region = component_layer_region(component, self.layer, dbu=dbu)
+        region = region.moved(round(offset_value / dbu), 0)
+        temp_component = self._replace_layer(component, region)
         ports = []
+        target_layer_tuple = resolve_layer_tuple(self.layer)
         for port in component.ports:
-            if tuple(port.layer) == self.layer:
+            if tuple(port.layer) == target_layer_tuple:
                 port = gf.Port(
                     port=port,
                     center=(port.center[0] + offset_value, port.center[1]),
@@ -205,21 +189,14 @@ class LithoParameter(Parameter):
         return temp_component
 
     def layer_y_offset(self, component, offset_value):
-        temp_component = gf.Component()
-        for layer, layer_polygons in component.get_polygons_points(by="tuple").items():
-            for layer_polygon in layer_polygons:
-                if layer == self.layer:
-                    shapely_polygon = shapely.geometry.Polygon(layer_polygon)
-                    translated_polygon = translate(
-                        shapely_polygon, xoff=0.0, yoff=offset_value
-                    )
-                    coords = tuple(map(tuple, translated_polygon.exterior.coords))
-                    temp_component.add_polygon(coords, layer=layer)
-                else:
-                    temp_component.add_polygon(layer_polygon, layer=layer)
+        dbu = component.kcl.dbu
+        region = component_layer_region(component, self.layer, dbu=dbu)
+        region = region.moved(0, round(offset_value / dbu))
+        temp_component = self._replace_layer(component, region)
         ports = []
+        target_layer_tuple = resolve_layer_tuple(self.layer)
         for port in component.ports:
-            if tuple(port.layer) == self.layer:
+            if tuple(port.layer) == target_layer_tuple:
                 port = gf.Port(
                     port=port,
                     center=(port.center[0], port.center[1] + offset_value),
@@ -229,34 +206,15 @@ class LithoParameter(Parameter):
         return temp_component
 
     def layer_round_corners(self, component, round_value):
-        temp_component = gf.Component()
-        for layer, layer_polygons in component.get_polygons_points(by="tuple").items():
-            if layer == self.layer:
-                # Make sure all layer polygons are fused properly
-                shapely_polygons = [
-                    shapely.geometry.Polygon(polygon) for polygon in layer_polygons
-                ]
-                shapely_polygons = unary_union(shapely_polygons)
-                # Apply transformation
-                for shapely_polygon in (
-                    shapely_polygons.geoms
-                    if hasattr(shapely_polygons, "geoms")
-                    else [shapely_polygons]
-                ):
-                    buffered_polygon = (
-                        shapely_polygon.buffer(round_value, join_style=1)
-                        .buffer(-2 * round_value, join_style=1)
-                        .buffer(round_value, join_style=1)
-                    )
-                    coords = tuple(map(tuple, buffered_polygon.exterior.coords))
-                    temp_component.add_polygon(coords, layer=layer)
-            else:
-                for layer_polygon in layer_polygons:
-                    temp_component.add_polygon(layer_polygon, layer=layer)
+        dbu = component.kcl.dbu
+        region = component_layer_region(component, self.layer, dbu=dbu)
+        radius = round(round_value / dbu)
+        region = region.rounded_corners(radius, radius, 32)
+        temp_component = self._replace_layer(component, region)
         ports = []
+        target_layer_tuple = resolve_layer_tuple(self.layer)
         for port in component.ports:
-            if tuple(port.layer) == self.layer:
-                # Patch port
+            if tuple(port.layer) == target_layer_tuple:
                 patch_polygon_x1, patch_polygon_y1 = port.center
                 patch_polygon_x2 = (
                     patch_polygon_x1

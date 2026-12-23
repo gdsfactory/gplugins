@@ -40,9 +40,7 @@ def _get_errors(
     errors_by_category: dict[str, int] = {}
     for item in root.findall(".//items/item"):
         category = (item.findtext("category") or "").strip().strip("'")
-        multiplicity = item.findtext("multiplicity")
-        count = int(multiplicity) if multiplicity and multiplicity.isdigit() else 1
-        errors_by_category[category] = errors_by_category.get(category, 0) + count
+        errors_by_category[category] = errors_by_category.get(category, 0) + 1
 
     errors_total = 0
     for category, errors in errors_by_category.items():

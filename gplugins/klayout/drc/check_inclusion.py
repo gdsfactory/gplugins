@@ -38,7 +38,10 @@ def check_inclusion(
     a = component_layer_region(component, layer_in)
     b = component_layer_region(component, layer_out)
 
-    valid_metrics = {"Square": kernel.Metrics.Square, "Euclidean": kernel.Metrics.Euclidian}
+    valid_metrics = {
+        "Square": kernel.Metrics.Square,
+        "Euclidean": kernel.Metrics.Euclidian,
+    }
     if metrics not in valid_metrics:
         raise ValueError(f"metrics = {metrics!r} not in {list(valid_metrics)}")
 

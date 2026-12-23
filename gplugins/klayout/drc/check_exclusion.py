@@ -38,7 +38,10 @@ def check_exclusion(
     a = component_layer_region(component, layer1)
     b = component_layer_region(component, layer2)
 
-    valid_metrics = {"Square": kernel.Metrics.Square, "Euclidean": kernel.Metrics.Euclidian}
+    valid_metrics = {
+        "Square": kernel.Metrics.Square,
+        "Euclidean": kernel.Metrics.Euclidian,
+    }
     if metrics not in valid_metrics:
         raise ValueError(f"metrics = {metrics!r} not in {list(valid_metrics)}")
 

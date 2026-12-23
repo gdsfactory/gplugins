@@ -2,15 +2,18 @@
 import gdsfactory as gf
 from meshwell.polyprism import PolyPrism
 from meshwell.polysurface import PolySurface
-from typing import List, Dict
+from typing import Dict, List, Sequence
 from shapely.geometry import Polygon, MultiPolygon, LineString, Point
 import math
-from gdsfactory.add_padding import add_padding_container, add_padding
+from gdsfactory.add_padding import add_padding, add_padding_container
 from functools import partial
 from gdsfactory.gpdk.layer_map import LAYER
 from typing import Literal
 import numpy as np
-from gplugins.common.utils.geometry import layer_to_shapely_polygons
+from gplugins.common.utils.geometry import (
+    layer_to_shapely_polygons,
+    region_to_shapely,
+)
 
 
 def get_u_bounds_polygons(
@@ -27,6 +30,10 @@ def get_u_bounds_polygons(
 
     Returns: list of bounding box coordinates (u1,u2)) in xsection line coordinates (distance from xsection_bounds[0]).
     """
+    from gdsfactory._gdsf import kernel
+
+    if isinstance(polygons, kernel.Region):
+        polygons = region_to_shapely(polygons)
     line = LineString(xsection_bounds)
     linestart = Point(xsection_bounds[0])
 
@@ -54,7 +61,7 @@ def get_u_bounds_polygons(
 
 def get_meshwell_cross_section(
         component: gf.Component,
-        line: LineString,
+        line: LineString | Sequence[Sequence[float]],
         layer_stack: gf.technology.LayerStack,
         wafer_layer: gf.typings.Layer | None = LAYER.WAFER,
         wafer_padding: float | None = 0.0,
@@ -74,6 +81,8 @@ def get_meshwell_cross_section(
         List of PolySurface objects representing the cross-section
     """
     surfaces = []
+    if not isinstance(line, LineString):
+        line = LineString(line)
 
     if wafer_padding is not None and wafer_layer is not None:
         component = add_padding_container(component=component, function=partial(add_padding, layers=(wafer_layer,), default=wafer_padding))

@@ -33,6 +33,7 @@ from tidy3d.components.types import Symmetry
 from tidy3d.plugins.smatrix import ModalComponentModeler, Port
 
 from gplugins.common.base_models.component import LayeredComponentBase
+from gplugins.common.utils.geometry import region_to_shapely
 from gplugins.tidy3d.get_results import _executor
 from gplugins.tidy3d.types import (
     Sparameters,
@@ -99,7 +100,11 @@ class Tidy3DComponent(LayeredComponentBase):
         layers = sort_layers(self.geometry_layers, sort_by="mesh_order", reverse=True)
         for name, layer in layers.items():
             bbox = self.get_layer_bbox(name)
-            shape = self.polygons[name].buffer(distance=0.0, join_style="mitre")
+            shape = region_to_shapely(
+                self.polygons[name],
+                dbu=self.gds_component.kcl.dbu,
+                simplify_tol=1e-3,
+            ).buffer(distance=0.0, join_style="mitre")
             geom = from_shapely(
                 shape,
                 axis=2,

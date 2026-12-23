@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import copy
+import math
+from collections.abc import Mapping
+
 import gdsfactory as gf
 from gdsfactory._gdsf import kernel
 
 from gplugins.common.utils.regions import (
     component_layer_region,
-    point_in_polygon,
-    points_to_um,
     region_contains_point,
+    region_to_polygons,
     representative_point,
 )
 
@@ -18,17 +21,26 @@ class Net:
     """A net in an extracted netlist."""
 
     def __init__(self, name: str | None, index: int) -> None:
+        """Initializes the net.
+
+        Args:
+            name: optional net name.
+            index: net index used for unnamed nets.
+        """
         self.name = name
         self.index = index
 
     def expanded_name(self) -> str:
-        return self.name if self.name is not None and self.name != "" else f"${self.index}"
+        return (
+            self.name if self.name is not None and self.name != "" else f"${self.index}"
+        )
 
     def spice_name(self) -> str:
         name = self.expanded_name()
         return name.replace("$", "")
 
     def __repr__(self) -> str:
+        """Returns a readable representation of the net."""
         return f"Net({self.expanded_name()!r})"
 
 
@@ -41,6 +53,13 @@ class SubCircuit:
         circuit_ref: Circuit,
         connections: list[Net],
     ) -> None:
+        """Initializes the subcircuit.
+
+        Args:
+            name: instance name.
+            circuit_ref: referenced circuit.
+            connections: nets connected to the referenced circuit pins.
+        """
         self.name = name
         self._circuit_ref = circuit_ref
         self._connections = connections
@@ -65,6 +84,13 @@ class Device:
     """Placeholder for SPICE devices when present."""
 
     def __init__(self, name: str, device_class: DeviceClass, nets: list[Net]) -> None:
+        """Initializes the device.
+
+        Args:
+            name: device instance name.
+            device_class: device class with terminal definitions.
+            nets: nets connected to the device terminals.
+        """
         self.name = name
         self._device_class = device_class
         self._nets = nets
@@ -87,6 +113,11 @@ class DeviceClass:
     """Device class for parsed SPICE elements."""
 
     def __init__(self, name: str) -> None:
+        """Initializes the device class.
+
+        Args:
+            name: device class name.
+        """
         self.name = name
         self.parameters: dict[str, object] = {}
         self.terminals: list[str] = []
@@ -105,6 +136,11 @@ class SimpleNamed:
     """A named entry exposed by a device class."""
 
     def __init__(self, name: str) -> None:
+        """Initializes the named entry.
+
+        Args:
+            name: entry name.
+        """
         self.name = name
 
 
@@ -112,6 +148,12 @@ class Circuit:
     """A circuit with nets, pins, subcircuits and optional devices."""
 
     def __init__(self, name: str, netlist: Netlist | None = None) -> None:
+        """Initializes the circuit.
+
+        Args:
+            name: circuit name.
+            netlist: owning netlist.
+        """
         self.name = name
         self._netlist = netlist
         self._nets: list[Net] = []
@@ -158,6 +200,7 @@ class Circuit:
         return None
 
     def __repr__(self) -> str:
+        """Returns a readable representation of the circuit."""
         return f"Circuit({self.name!r})"
 
 
@@ -165,9 +208,9 @@ def _transform_point(point: tuple[float, float], instance) -> tuple[float, float
     x, y = point
     if instance.mirrored:
         y = -y
-    angle = instance.angle * 3.141592653589793 / 180.0
-    cos_a = __import__("math").cos(angle)
-    sin_a = __import__("math").sin(angle)
+    angle = math.radians(instance.angle)
+    cos_a = math.cos(angle)
+    sin_a = math.sin(angle)
     return (
         x * cos_a - y * sin_a + instance.origin[0],
         x * sin_a + y * cos_a + instance.origin[1],
@@ -183,11 +226,14 @@ def _collect_labels(component: gf.Component, transform=None):
         labels.append((label.string, tuple(label.layer), point))
     for instance in component.insts:
         if transform is None:
-            child_transform = lambda point, inst=instance: _transform_point(point, inst)
+
+            def child_transform(point, inst=instance):
+                return _transform_point(point, inst)
         else:
-            child_transform = lambda point, inst=instance, parent=transform: parent(
-                _transform_point(point, inst)
-            )
+
+            def child_transform(point, inst=instance, parent=transform):
+                return parent(_transform_point(point, inst))
+
         labels.extend(_collect_labels(instance.cell, child_transform))
     return labels
 
@@ -200,66 +246,129 @@ def _collect_cells(component: gf.Component, cells: dict[str, gf.Component]) -> N
         _collect_cells(instance.cell, cells)
 
 
-def _layer_groups(
-    component: gf.Component,
-) -> list[set[tuple[int, int]]]:
-    layer_tuples = [tuple(layer) for layer in component.layers]
-    layer_by_name: dict[str, set[tuple[int, int]]] = {}
-    for name, spec in gf.get_technology().layers.items():
-        layer_by_name.setdefault(name, set()).add(gf.get_layer_tuple(spec))
+def _resolve_connectivity_layer(
+    spec: object, symbols: Mapping[str, object]
+) -> tuple[int, int]:
+    if isinstance(spec, str) and spec in symbols:
+        spec = symbols[spec]
+    if isinstance(spec, int):
+        return spec, 0
+    if (
+        isinstance(spec, tuple | list)
+        and len(spec) == 2
+        and all(isinstance(value, int) for value in spec)
+    ):
+        return int(spec[0]), int(spec[1])
+    return tuple(gf.get_layer_tuple(spec))
 
-    parent = {layer: layer for layer in layer_tuples}
 
-    def find(layer: tuple[int, int]) -> tuple[int, int]:
-        while parent[layer] != layer:
-            parent[layer] = parent[parent[layer]]
-            layer = parent[layer]
-        return layer
+def _connectivity_pairs() -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    connectivity = gf.get_technology().connectivity
+    symbols: Mapping[str, object] = {}
+    rules = connectivity
+    if isinstance(connectivity, Mapping):
+        symbols = connectivity.get("symbols", {})
+        rules = connectivity.get("rules", ())
 
-    def union(first: tuple[int, int], second: tuple[int, int]) -> None:
+    pairs: list[tuple[tuple[int, int], tuple[int, int]]] = []
+    for rule in rules or ():
+        try:
+            if isinstance(rule, Mapping):
+                first = _resolve_connectivity_layer(rule["first"], symbols)
+                second = _resolve_connectivity_layer(rule["second"], symbols)
+                via = (
+                    _resolve_connectivity_layer(rule["via"], symbols)
+                    if rule.get("via") is not None
+                    else None
+                )
+            else:
+                items = list(rule)
+                if len(items) == 2:
+                    first = _resolve_connectivity_layer(items[0], symbols)
+                    second = _resolve_connectivity_layer(items[1], symbols)
+                    via = None
+                elif len(items) == 3:
+                    first = _resolve_connectivity_layer(items[0], symbols)
+                    via = _resolve_connectivity_layer(items[1], symbols)
+                    second = _resolve_connectivity_layer(items[2], symbols)
+                else:
+                    continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        if via is not None:
+            pairs.append((first, via))
+            pairs.append((via, second))
+        else:
+            pairs.append((first, second))
+    return pairs
+
+
+def _components(component: gf.Component) -> list[kernel.Region]:
+    """Return the connected conductive components of a cell as kernel Regions."""
+    dbu = component.kcl.dbu
+    node_regions: list[kernel.Region] = []
+    node_bboxes: list[tuple[int, int, int, int]] = []
+    nodes_by_layer: dict[tuple[int, int], list[int]] = {}
+    for layer in component.layers:
+        layer_tuple = tuple(layer)
+        region = component_layer_region(component, layer_tuple, dbu=dbu)
+        for polygon in region.each():
+            polygon_region = kernel.Region([polygon])
+            bbox = polygon_region.bbox()
+            index = len(node_regions)
+            node_regions.append(polygon_region)
+            node_bboxes.append((bbox.left, bbox.bottom, bbox.right, bbox.top))
+            nodes_by_layer.setdefault(layer_tuple, []).append(index)
+
+    parent = list(range(len(node_regions)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(first: int, second: int) -> None:
         first_root, second_root = find(first), find(second)
         if first_root != second_root:
             parent[second_root] = first_root
 
-    for layer_a, layer_via, layer_b in gf.get_technology().connectivity:
-        for name_a, name_b in ((layer_a, layer_via), (layer_via, layer_b)):
-            for first in layer_by_name.get(name_a, ()):
-                for second in layer_by_name.get(name_b, ()):
-                    if first in parent and second in parent:
-                        union(first, second)
+    for layer_a, layer_b in _connectivity_pairs():
+        for first_index in nodes_by_layer.get(layer_a, ()):
+            ax0, ay0, ax1, ay1 = node_bboxes[first_index]
+            for second_index in nodes_by_layer.get(layer_b, ()):
+                if find(first_index) == find(second_index):
+                    continue
+                bx0, by0, bx1, by1 = node_bboxes[second_index]
+                if ax1 < bx0 or bx1 < ax0 or ay1 < by0 or by1 < ay0:
+                    continue
+                if (
+                    not node_regions[first_index]
+                    .interacting(node_regions[second_index])
+                    .is_empty()
+                ):
+                    union(first_index, second_index)
 
-    groups: dict[tuple[int, int], set[tuple[int, int]]] = {}
-    for layer in layer_tuples:
-        groups.setdefault(find(layer), set()).add(layer)
-    return list(groups.values())
+    groups: dict[int, list[int]] = {}
+    for index in range(len(node_regions)):
+        groups.setdefault(find(index), []).append(index)
 
-
-def _components(component: gf.Component):
-    dbu = component.kcl.dbu
-    regions = [
-        component_layer_region(component, layer, dbu=dbu)
-        for layer in component.layers
-    ]
-    if not regions:
-        return []
-    groups = _layer_groups(component)
-    layer_to_group = {layer: group for group in groups for layer in group}
-    combined_by_group: dict[int, kernel.Region] = {}
-    for layer, region in zip(component.layers, regions, strict=True):
-        group = layer_to_group.get(tuple(layer), {tuple(layer)})
-        key = id(group)
-        previous = combined_by_group.get(key)
-        combined_by_group[key] = region if previous is None else previous | region
-    polygons = []
-    for region in combined_by_group.values():
-        merged = region.merged()
-        polygons.extend(merged.each())
-    return polygons
+    components: list[kernel.Region] = []
+    for indices in groups.values():
+        merged = kernel.Region()
+        for index in indices:
+            merged = merged | node_regions[index]
+        components.extend(
+            kernel.Region([polygon]) for polygon in merged.merged().each()
+        )
+    return components
 
 
-def _polygon_point(polygon: kernel.Polygon, dbu: float) -> tuple[float, float]:
-    outer = points_to_um(polygon.outer.points(), dbu)
-    holes = [points_to_um(hole.points(), dbu) for hole in polygon.holes]
+def _component_point(region: kernel.Region, dbu: float) -> tuple[float, float]:
+    polygons = region_to_polygons(region, dbu)
+    if not polygons:
+        raise ValueError("Cannot find a representative point in an empty region")
+    outer, holes = polygons[0]
     return representative_point(outer, holes)
 
 
@@ -267,6 +376,11 @@ class Netlist:
     """A small hierarchical netlist."""
 
     def __init__(self, top_name: str | None = None) -> None:
+        """Initializes the netlist.
+
+        Args:
+            top_name: optional name of the top circuit.
+        """
         self._circuits: dict[str, Circuit] = {}
         self.top_name = top_name
         self._net_counter = 0
@@ -314,10 +428,12 @@ class Netlist:
         return iter(reversed(self._ordered()))
 
     def flatten(self) -> Netlist:
-        return self
+        """Returns a copy of the netlist."""
+        return copy.deepcopy(self)
 
     def dup(self) -> Netlist:
-        return self
+        """Returns a deep copy of the netlist."""
+        return copy.deepcopy(self)
 
     def write(self, path, writer=None) -> None:
         from pathlib import Path
@@ -327,11 +443,11 @@ class Netlist:
     def to_s(self) -> str:
         lines = []
         for circuit in self.each_circuit_bottom_up():
-            pins = " ".join(net.expanded_name() for net in circuit._pins)
+            pins = " ".join(net.spice_name() for net in circuit._pins)
             lines.append(f"circuit {circuit.name} ({pins});")
             for sub in circuit.each_subcircuit():
                 connections = ", ".join(
-                    f"'{net.expanded_name()}'" for net in sub._connections
+                    f"'{net.spice_name()}'" for net in sub._connections
                 )
                 lines.append(
                     f"  subcircuit {sub.circuit_ref().name} {sub.name} ({connections});"
@@ -343,13 +459,10 @@ class Netlist:
         lines = []
         for circuit in self.each_circuit_bottom_up():
             lines.append(".SUBCKT " + circuit.name)
-            for net in circuit._pins:
-                lines.append("+ " + str(net.expanded_name()))
+            lines.extend("+ " + net.spice_name() for net in circuit._pins)
             for index, sub in enumerate(circuit.each_subcircuit(), 1):
                 lines.append(f"x{index}")
-                connections = " ".join(
-                    str(net.expanded_name()) for net in sub._connections
-                )
+                connections = " ".join(net.spice_name() for net in sub._connections)
                 lines.append("+ " + connections)
                 lines.append("+ " + sub.circuit_ref().name)
             lines.append(".ENDS")
@@ -360,12 +473,18 @@ class LayoutToNetlist:
     """Holds an extracted netlist and writes it as SPICE."""
 
     def __init__(self, netlist: Netlist) -> None:
+        """Initializes the layout-to-netlist wrapper.
+
+        Args:
+            netlist: extracted netlist.
+        """
         self._netlist = netlist
 
     def netlist(self) -> Netlist:
         return self._netlist
 
     def write_l2n(self, path) -> None:
+        """Write the netlist as SPICE text."""
         from pathlib import Path
 
         Path(path).write_text(self._netlist.to_spice())
@@ -377,26 +496,24 @@ def extract_netlist(component: gf.Component, include_labels: bool = True) -> Net
     _collect_cells(component, cells)
     netlist = Netlist(top_name=component.name)
     circuits: dict[str, Circuit] = {}
-    components_by_cell: dict[str, list[kernel.Polygon]] = {}
+    components_by_cell: dict[str, list[kernel.Region]] = {}
 
     for name, cell in cells.items():
         circuit = Circuit(name, netlist)
         netlist.add_circuit(circuit)
         circuits[name] = circuit
-        polygons = _components(cell)
-        components_by_cell[name] = polygons
+        components = _components(cell)
+        components_by_cell[name] = components
         dbu = cell.kcl.dbu
         labels = _collect_labels(cell) if include_labels else []
-        label_names_by_polygon: dict[int, list[str]] = {}
+        label_names_by_component: dict[int, list[str]] = {}
         for text, _layer, point in labels:
-            for index, polygon in enumerate(polygons):
-                outer = points_to_um(polygon.outer.points(), dbu)
-                holes = [points_to_um(hole.points(), dbu) for hole in polygon.holes]
-                if point_in_polygon(point, outer, holes):
-                    label_names_by_polygon.setdefault(index, []).append(text)
+            for index, region in enumerate(components):
+                if region_contains_point(region, point, dbu=dbu):
+                    label_names_by_component.setdefault(index, []).append(text)
                     break
-        for index, _polygon in enumerate(polygons):
-            names = label_names_by_polygon.get(index)
+        for index, _region in enumerate(components):
+            names = label_names_by_component.get(index)
             net = circuit.add_net(",".join(sorted(names)) if names else None)
             if name != component.name:
                 circuit.add_pin(net)
@@ -404,7 +521,7 @@ def extract_netlist(component: gf.Component, include_labels: bool = True) -> Net
     for name, cell in cells.items():
         circuit = circuits[name]
         parent_nets = list(circuit._nets)
-        parent_polygons = components_by_cell[name]
+        parent_components = components_by_cell[name]
         dbu = cell.kcl.dbu
         for index, instance in enumerate(cell.insts, 1):
             child_name = instance.cell.name
@@ -412,26 +529,22 @@ def extract_netlist(component: gf.Component, include_labels: bool = True) -> Net
             if child_circuit is None:
                 continue
             connections: list[Net] = []
-            child_polygons = components_by_cell[child_name]
-            for child_net, child_polygon in zip(
-                child_circuit._nets, child_polygons, strict=True
-            ):
+            child_components = components_by_cell[child_name]
+            for child_component in child_components:
                 point = _transform_point(
-                    _polygon_point(child_polygon, instance.cell.kcl.dbu), instance
+                    _component_point(child_component, instance.cell.kcl.dbu),
+                    instance,
                 )
                 mapped = None
-                for parent_net, parent_polygon in zip(
-                    parent_nets, parent_polygons, strict=True
+                for parent_net, parent_component in zip(
+                    parent_nets, parent_components, strict=True
                 ):
-                    outer = points_to_um(parent_polygon.outer.points(), dbu)
-                    holes = [
-                        points_to_um(hole.points(), dbu)
-                        for hole in parent_polygon.holes
-                    ]
-                    if point_in_polygon(point, outer, holes):
+                    if region_contains_point(parent_component, point, dbu=dbu):
                         mapped = parent_net
                         break
-                connections.append(mapped if mapped is not None else parent_nets[0] if parent_nets else circuit.add_net())
+                if mapped is None:
+                    mapped = circuit.add_net()
+                connections.append(mapped)
             if connections:
                 circuit.add_subcircuit(
                     SubCircuit(f"${index}", child_circuit, connections)
