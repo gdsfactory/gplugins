@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gdsfactory as gf
 import jax.numpy as jnp
+from gdsfactory.get_netlist import SmartNamer, function_namer
 import sax
 
 
@@ -45,7 +46,11 @@ if __name__ == "__main__":
 
     c = gf.components.mzi()
     c.show()
-    netlist = c.get_netlist()
+    netlist = c.get_netlist(
+        instance_namer=SmartNamer(function_namer),
+        component_namer=function_namer,
+        serialization_max_digits=3,
+    )
     circuit, _ = sax.circuit(netlist=netlist, models=models)
     wl = np.linspace(1.5, 1.6)
     S = circuit(wl=wl)

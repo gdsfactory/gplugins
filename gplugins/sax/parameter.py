@@ -8,6 +8,8 @@ from gdsfactory.technology import LayerStack
 from shapely.affinity import translate
 from shapely.ops import unary_union
 
+from gplugins.common.utils.layer_stack import resolve_layer_tuple
+
 
 class Parameter:
     def __init__(
@@ -68,17 +70,11 @@ class LayerStackThickness(Parameter):
         super().__init__(**kwargs)
         self.layer_stack = layer_stack or get_layer_stack()
         self.layername = layername
-        self.min_value = (
-            kwargs["min_value"]
-            or self.layer_stack.layers[self.layername].thickness
-            - self.layer_stack.layers[self.layername].thickness_tolerance
-        )
-        self.max_value = (
-            kwargs["max_value"]
-            or self.layer_stack.layers[self.layername].thickness
-            + self.layer_stack.layers[self.layername].thickness_tolerance
-        )
-        self.nominal_value = self.layer_stack.layers[self.layername].thickness
+        level = self.layer_stack.layers[self.layername]
+        tolerance = getattr(level, "thickness_tolerance", 0.0) or 0.0
+        self.min_value = kwargs["min_value"] or level.thickness - tolerance
+        self.max_value = kwargs["max_value"] or level.thickness + tolerance
+        self.nominal_value = level.thickness
         self.step = kwargs["step"] or np.abs(self.max_value - self.min_value) / 3
         self.current_value = None
         return None
@@ -118,7 +114,7 @@ class LithoParameter(Parameter):
         self.step = kwargs.get("step")
         layer_stack = layer_stack or get_layer_stack()
 
-        self.layer = layer_stack[layername].layer
+        self.layer = resolve_layer_tuple(layer_stack[layername])
         self.type = type
 
         return None
@@ -139,8 +135,8 @@ class LithoParameter(Parameter):
 
     def layer_dilation_erosion(self, component, dilation_value):
         temp_component = gf.Component()
-        for layer, layer_polygons in component.get_polygons_points().items():
-            if layer == self.layer.layer1.layer1.layer:
+        for layer, layer_polygons in component.get_polygons_points(by="tuple").items():
+            if layer == self.layer:
                 # Make sure all layer polygons are fused properly
                 shapely_polygons = [
                     shapely.geometry.Polygon(polygon) for polygon in layer_polygons
@@ -167,28 +163,27 @@ class LithoParameter(Parameter):
             else:
                 for poly in layer_polygons:
                     temp_component.add_polygon(poly, layer=layer)
-        # Transform ports
         ports = []
         for port in component.ports:
-            if port.layer == self.layer:
-                port.width += 2 * dilation_value
-                old_center_x, old_center_y = port.center
-                new_center_x = (
-                    old_center_x - np.cos(np.radians(port.orientation)) * dilation_value
+            if tuple(port.layer) == self.layer:
+                radians = np.radians(port.orientation)
+                port = gf.Port(
+                    port=port,
+                    center=(
+                        port.center[0] - np.cos(radians) * dilation_value,
+                        port.center[1] - np.sin(radians) * dilation_value,
+                    ),
+                    width=port.width + 2 * dilation_value,
                 )
-                new_center_y = (
-                    old_center_y - np.sin(np.radians(port.orientation)) * dilation_value
-                )
-                port.center = [new_center_x, new_center_y]
             ports.append(port)
-        temp_component.add_ports(ports=ports)
+        temp_component.add_ports(ports)
         return temp_component
 
     def layer_x_offset(self, component, offset_value):
         temp_component = gf.Component()
-        for layer, layer_polygons in component.get_polygons_points().items():
+        for layer, layer_polygons in component.get_polygons_points(by="tuple").items():
             for layer_polygon in layer_polygons:
-                if layer == self.layer.layer1.layer1.layer:
+                if layer == self.layer:
                     shapely_polygon = shapely.geometry.Polygon(layer_polygon)
                     translated_polygon = translate(
                         shapely_polygon, xoff=offset_value, yoff=0.0
@@ -198,22 +193,22 @@ class LithoParameter(Parameter):
                     temp_component.add_polygon(coords_tuple, layer=layer)
                 else:
                     temp_component.add_polygon(layer_polygon, layer=layer)
-        # Transform ports
         ports = []
         for port in component.ports:
-            if port.layer == self.layer:
-                old_center_x, old_center_y = port.center
-                new_center_x = old_center_x + offset_value
-                port.center = [new_center_x, old_center_y]
+            if tuple(port.layer) == self.layer:
+                port = gf.Port(
+                    port=port,
+                    center=(port.center[0] + offset_value, port.center[1]),
+                )
             ports.append(port)
-        temp_component.add_ports(ports=ports)
+        temp_component.add_ports(ports)
         return temp_component
 
     def layer_y_offset(self, component, offset_value):
         temp_component = gf.Component()
-        for layer, layer_polygons in component.get_polygons_points().items():
+        for layer, layer_polygons in component.get_polygons_points(by="tuple").items():
             for layer_polygon in layer_polygons:
-                if layer == self.layer.layer1.layer1.layer:
+                if layer == self.layer:
                     shapely_polygon = shapely.geometry.Polygon(layer_polygon)
                     translated_polygon = translate(
                         shapely_polygon, xoff=0.0, yoff=offset_value
@@ -222,21 +217,21 @@ class LithoParameter(Parameter):
                     temp_component.add_polygon(coords, layer=layer)
                 else:
                     temp_component.add_polygon(layer_polygon, layer=layer)
-        # Transform ports
         ports = []
         for port in component.ports:
-            if port.layer == self.layer:
-                old_center_x, old_center_y = port.center
-                new_center_y = old_center_y + offset_value
-                port.center = [old_center_x, new_center_y]
+            if tuple(port.layer) == self.layer:
+                port = gf.Port(
+                    port=port,
+                    center=(port.center[0], port.center[1] + offset_value),
+                )
             ports.append(port)
-        temp_component.add_ports(ports=ports)
+        temp_component.add_ports(ports)
         return temp_component
 
     def layer_round_corners(self, component, round_value):
         temp_component = gf.Component()
-        for layer, layer_polygons in component.get_polygons_points().items():
-            if layer == self.layer.layer1.layer1.layer:
+        for layer, layer_polygons in component.get_polygons_points(by="tuple").items():
+            if layer == self.layer:
                 # Make sure all layer polygons are fused properly
                 shapely_polygons = [
                     shapely.geometry.Polygon(polygon) for polygon in layer_polygons
@@ -258,10 +253,9 @@ class LithoParameter(Parameter):
             else:
                 for layer_polygon in layer_polygons:
                     temp_component.add_polygon(layer_polygon, layer=layer)
-        # Transform ports
         ports = []
         for port in component.ports:
-            if port.layer == self.layer:
+            if tuple(port.layer) == self.layer:
                 # Patch port
                 patch_polygon_x1, patch_polygon_y1 = port.center
                 patch_polygon_x2 = (
@@ -278,9 +272,10 @@ class LithoParameter(Parameter):
                         [patch_polygon_x2, patch_polygon_y2],
                     ],
                 )
-                temp_component << gf.path.extrude(P, width=port.width, layer=port.layer)
+                xs = gf.cross_section.strip(width=port.width, layer=port.layer)
+                temp_component << gf.path.extrude(P, cross_section=xs)
             ports.append(port)
-        temp_component.add_ports(ports=ports)
+        temp_component.add_ports(ports)
         return temp_component
 
 
