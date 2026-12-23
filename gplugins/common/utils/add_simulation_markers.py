@@ -5,6 +5,7 @@ from __future__ import annotations
 import warnings
 
 import gdsfactory as gf
+import numpy as np
 from gdsfactory.add_pins import add_pin_rectangle
 from gdsfactory.component import Component
 from gdsfactory.pdk import get_layer_stack
@@ -105,9 +106,12 @@ def add_simulation_markers(
 
     # Add source
     port = ref.ports[port_source_name]
-    port = port.copy_polar(
-        d=port_source_offset / c.kcl.dbu, orientation=port.orientation
+    radians = np.deg2rad(port.orientation)
+    center = (
+        port.center[0] + port_source_offset * np.cos(radians),
+        port.center[1] + port_source_offset * np.sin(radians),
     )
+    port = gf.Port(port=port, center=center)
     add_pin_rectangle(c, port=port, port_margin=port_margin, layer=layer_source)
 
     layer_stack.layers["source"] = LayerLevel(

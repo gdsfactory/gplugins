@@ -2,7 +2,9 @@
 
 __all__ = ["PATH"]
 
+import getpass
 import pathlib
+import tempfile
 
 home = pathlib.Path.home()
 cwd = pathlib.Path.cwd()
@@ -27,6 +29,12 @@ class Path:
     cwd = pathlib.Path.cwd()
     notebooks = repo / "notebooks"
     notebooks_data = notebooks / "data"
+    gdslib = home / ".gdsfactory"
+    modes = gdslib / "modes"
+    sparameters = gdslib / "sp"
+    capacitance = gdslib / "capacitance"
+    interconnect = gdslib / "interconnect"
+    temp = pathlib.Path(tempfile.gettempdir()) / f"gplugins-{getpass.getuser()}"
 
 
 PATH = Path()

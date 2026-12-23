@@ -2,11 +2,11 @@ from functools import cached_property
 from hashlib import md5
 from typing import TypeAlias
 
-import shapely
 import gdsfactory as gf
 import numpy as np
 from gdsfactory.component import Component
-from gdsfactory.technology import LayerLevel, LayerStack
+from gdsfactory.pdk import get_layer_name, get_layer_stack
+from gdsfactory.technology import DerivedLayer, LayerLevel, LayerStack, LogicalLayer
 from numpy.typing import NDArray
 from pydantic import (
     BaseModel,
@@ -14,102 +14,16 @@ from pydantic import (
     NonNegativeFloat,
     computed_field,
 )
-from shapely import MultiPolygon, Polygon
-
 
 from ..types import AnyShapelyPolygon, GFComponent
-
-from gdsfactory.pdk import get_layer_stack, get_layer, get_layer_name
+from ..utils.geometry import (
+    cleanup_component,
+    cleanup_component_layermap,
+    fuse_polygons,
+)
+from ..utils.layer_stack import resolve_layer_tuple
 
 Coordinate: TypeAlias = tuple[float, float]
-
-
-def round_coordinates(geom, ndigits=4):
-    """Round coordinates to n_digits to eliminate floating point errors."""
-
-    def _round_coords(x, y, z=None):
-        x = round(x, ndigits)
-        y = round(y, ndigits)
-
-        if z is not None:
-            z = round(x, ndigits)
-
-        return [c for c in (x, y, z) if c is not None]
-
-    return shapely.ops.transform(_round_coords, geom)
-
-
-def fuse_polygons(component, layer, round_tol=4, simplify_tol=1e-4, offset_tol=None):
-    """Take all polygons from a layer, and returns a single (Multi)Polygon shapely object."""
-    layer_region = layer.get_shapes(component)
-
-    # Convert polygons to shapely
-    # TODO: do all polygon processing in KLayout at the gplugins level for speed
-    shapely_polygons = []
-    for klayout_polygon in layer_region.each_merged():
-        exterior_points = [
-            (point.x / 1000, point.y / 1000)
-            for point in klayout_polygon.each_point_hull()
-        ]
-        interior_points = []
-        for hole_index in range(klayout_polygon.holes()):
-            holes_points = [
-                (point.x / 1000, point.y / 1000)
-                for point in klayout_polygon.each_point_hole(hole_index)
-            ]
-            interior_points.append(holes_points)
-
-        shapely_polygons.append(
-            round_coordinates(
-                shapely.geometry.Polygon(shell=exterior_points, holes=interior_points),
-                round_tol,
-            )
-        )
-
-    return shapely.ops.unary_union(shapely_polygons).simplify(
-        simplify_tol, preserve_topology=False
-    )
-
-
-def cleanup_component(component, layer_stack, round_tol=2, simplify_tol=1e-2):
-    """Process component polygons before meshing."""
-    layer_stack_dict = layer_stack.to_dict()
-
-    return {
-        layername: fuse_polygons(
-            component,
-            layer["layer"],
-            round_tol=round_tol,
-            simplify_tol=simplify_tol,
-        )
-        for layername, layer in layer_stack_dict.items()
-        if layer["layer"] is not None
-    }
-
-
-def cleanup_component_layermap(component, layermap, round_tol=2, simplify_tol=1e-2):
-    """Process component polygons before processing.
-
-    Uses layermap (design layers) names.
-
-    Args:
-        component: gdsfactory component
-        layermap: LayerMap object or dict with layer names as keys
-        round_tol: tolerance for rounding coordinates
-        simplify_tol: tolerance for polygon simplification
-    """
-    layer_dict = vars(layermap) if not isinstance(layermap, dict) else layermap
-
-    return {
-        layer: fuse_polygons(
-            component,
-            layer,
-            round_tol=round_tol,
-            simplify_tol=simplify_tol,
-        )
-        for layername, layer in layer_dict.items()
-        if not layername.startswith("_")  # Skip private attributes
-    }
 
 
 def move_polar_rad_copy(
@@ -196,16 +110,16 @@ class LayeredComponentBase(BaseModel):
 
     @cached_property
     def ports(self) -> tuple[gf.Port, ...]:
-        p = tuple(
-            p.copy_polar(
-                self.extend_ports + self.pad_xy_inner - self.port_offset,
-                orientation=p.orientation,
+        distance = self.extend_ports + self.pad_xy_inner - self.port_offset
+        ports = []
+        for port in self.component.ports:
+            radians = np.deg2rad(port.orientation)
+            center = (
+                port.center[0] + distance * np.cos(radians),
+                port.center[1] + distance * np.sin(radians),
             )
-            for p in self.component.ports
-        )
-        for pi, po in zip(self.component.ports, p):
-            po.angle = pi.angle
-        return p
+            ports.append(gf.Port(port=port, center=center))
+        return tuple(ports)
 
     @computed_field
     @cached_property
@@ -291,11 +205,16 @@ class LayeredComponentBase(BaseModel):
 
     @cached_property
     def device_layers(self) -> tuple[str, ...]:
-        return tuple(
-            k
-            for k, v in self.layer_stack.layers.items()
-            if v.layer in self.component.layers
-        )
+        component_layers = set(self.component.layers)
+        layers = []
+        for name, level in self.layer_stack.layers.items():
+            try:
+                layer = resolve_layer_tuple(level)
+            except (KeyError, TypeError, ValueError):
+                layer = level.layer
+            if layer in component_layers:
+                layers.append(name)
+        return tuple(layers)
 
     @cached_property
     def port_names(self) -> tuple[str, ...]:
@@ -313,22 +232,31 @@ class LayeredComponentBase(BaseModel):
         )
 
     def get_port_layers(self, port: gf.Port) -> tuple[str, ...]:
-        layer_name = get_layer_name(port.layer)
-
+        port_layer = tuple(port.layer)
+        layer_name = get_layer_name(port_layer)
         if "_intent" in layer_name:
             layer_name = layer_name.replace("_intent", "")
 
         derived_layers = []
         for l_name, level in self.layer_stack.layers.items():
-            if layer_name in str(level.layer):
-                derived_layers.append(l_name)
+            candidates = []
+            if isinstance(level.layer, LogicalLayer):
+                candidates.append(level.layer.layer)
+            elif not isinstance(level.layer, DerivedLayer):
+                candidates.append(level.layer)
+            if isinstance(level.derived_layer, LogicalLayer):
+                candidates.append(level.derived_layer.layer)
+            for candidate in candidates:
+                try:
+                    if resolve_layer_tuple(candidate) == port_layer:
+                        derived_layers.append(l_name)
+                        break
+                except (KeyError, TypeError, ValueError):
+                    if layer_name and layer_name in str(candidate):
+                        derived_layers.append(l_name)
+                        break
 
-        return derived_layers
-
-        # return ("core",)
-        # return tuple(
-        #     k for k, v in self.layer_stack.layers.items() if port.layer in v.layer
-        # )
+        return tuple(derived_layers)
 
     def get_layer_bbox(
         self, layername: str

@@ -8,9 +8,10 @@ from typing import Any
 
 import gdsfactory as gf
 import numpy as np
-from gdsfactory.config import GDSDIR_TEMP, PATH
 from gdsfactory.name import clean_value
 from gdsfactory.typings import ComponentSpec, PathType
+
+from gplugins.common.config import PATH
 
 
 def get_kwargs_hash(**kwargs: Any) -> str:
@@ -41,8 +42,7 @@ def _get_sparameters_path(
         kwargs: simulation settings.
 
     """
-    dirpath = dirpath or GDSDIR_TEMP / "sparameters"
-    dirpath = Path(dirpath)
+    dirpath = Path(dirpath or PATH.sparameters)
     component = gf.get_component(component)
 
     dirpath = Path(dirpath)
