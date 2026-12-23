@@ -91,20 +91,17 @@ def get_sparameters_fdtdz(
         sp = gz.get_sparameters(c, run=False)
 
     """
-    # Checks from gmeep
-    component_ref = component.ref()
-    component_ref.x = 0
-    component_ref.y = 0
-
-    optical_port_names = list(component_ref.get_ports_dict(port_type="optical").keys())
+    optical_port_names = [
+        port.name for port in component.ports.filter(port_type="optical")
+    ]
 
     assert isinstance(component, Component), (
         f"component needs to be a gf.Component, got Type {type(component)}"
     )
 
     component_extended = (
-        gf.components.extension.extend_ports(
-            component=component, length=extend_ports_length, centered=True
+        gf.components.extend_ports(
+            component, length=extend_ports_length, centered=True
         )
         if extend_ports_length
         else component
