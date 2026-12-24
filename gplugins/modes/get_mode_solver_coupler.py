@@ -8,7 +8,7 @@ import numpy as np
 import pydantic
 from meep import mpb
 
-mpb.Verbosity(0)
+mpb.verbosity.mpb = 0
 
 tmp = pathlib.Path(tempfile.TemporaryDirectory().name).parent / "meep"
 tmp.mkdir(exist_ok=True)

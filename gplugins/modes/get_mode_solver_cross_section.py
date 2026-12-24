@@ -16,7 +16,7 @@ from gplugins.gmeep.get_meep_geometry import (
     get_meep_geometry_from_cross_section,
 )
 
-mpb.Verbosity(0)
+mpb.verbosity.mpb = 0
 
 tmp = pathlib.Path(tempfile.TemporaryDirectory().name).parent / "meep"
 tmp.mkdir(exist_ok=True)

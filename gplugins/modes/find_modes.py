@@ -28,7 +28,7 @@ from gplugins.modes.get_mode_solver_coupler import get_mode_solver_coupler
 from gplugins.modes.get_mode_solver_rib import get_mode_solver_rib
 from gplugins.modes.types import Mode, ModeData
 
-mpb.Verbosity(0)
+mpb.verbosity.mpb = 0
 
 
 def find_modes_waveguide(
