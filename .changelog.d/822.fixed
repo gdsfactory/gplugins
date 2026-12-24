@@ -1,0 +1,1 @@
+`gplugins.modes` imports with Meep 1.35 and later, and `get_mode_solver_rib` places the slab at the bottom of the core. Use `overwrite=True` to replace modes cached by an earlier version.
