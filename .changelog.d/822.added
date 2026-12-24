@@ -1,0 +1,1 @@
+The MPB rib and coupler mode solvers take `box_material` and `box_thickness`, for a bottom cladding that differs from the rest of the cladding.
