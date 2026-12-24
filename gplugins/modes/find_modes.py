@@ -61,6 +61,8 @@ def find_modes_waveguide(
         slab_thickness: thickness for the waveguide slab.
         core_material: core material refractive index.
         clad_material: clad material refractive index.
+        box_material: bottom cladding refractive index. Defaults to clad_material.
+        box_thickness: bottom cladding thickness (um). Defaults to the bottom of the cell.
         nslab: Optional slab material refractive index. Defaults to core_material.
         ymargin: margin in y.
         sz: simulation region thickness (um).
@@ -88,7 +90,7 @@ def find_modes_waveguide(
 
           __________________________
           |
-          |
+          |        clad_material
           |         width
           |     <---------->
           |      ___________   _ _ _
@@ -98,7 +100,7 @@ def find_modes_waveguide(
           |slab_thickness    nslab  |
           |_________________________|
           |
-          |        clad_material
+          |        box_material
           |__________________________
           <------------------------>
                         sy
@@ -109,7 +111,7 @@ def find_modes_waveguide(
 
           _____________________________________________________
           |
-          |
+          |                      clad_material
           |         widths[0]                 widths[1]
           |     <---------->     gaps[0]    <---------->
           |      ___________ <-------------> ___________      _
@@ -120,7 +122,7 @@ def find_modes_waveguide(
           |___________________________________________________|
           |
           |<--->                                         <--->
-          |ymargin               clad_material                   ymargin
+          |ymargin               box_material                    ymargin
           |____________________________________________________
           <--------------------------------------------------->
                                    sy

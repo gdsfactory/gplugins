@@ -8,6 +8,8 @@ import numpy as np
 import pydantic
 from meep import mpb
 
+from gplugins.modes.get_bottom_cladding import get_bottom_cladding
+
 mpb.verbosity.mpb = 0
 
 tmp = pathlib.Path(tempfile.TemporaryDirectory().name).parent / "meep"
@@ -27,6 +29,8 @@ def get_mode_solver_rib(
     resolution: int = 32,
     nmodes: int = 4,
     sidewall_angle: float | None = None,
+    box_material: float | None = None,
+    box_thickness: float | None = None,
 ) -> mpb.ModeSolver:
     """Returns a mode_solver simulation.
 
@@ -36,6 +40,7 @@ def get_mode_solver_rib(
         slab_thickness: thickness for the waveguide slab.
         core_material: core material refractive index.
         clad_material: clad material refractive index.
+            It surrounds the waveguide, except where there is a box_material.
         nslab: Optional slab material refractive index. Defaults to core_material.
         sy: simulation region width (um).
         sz: simulation region height (um).
@@ -45,12 +50,16 @@ def get_mode_solver_rib(
             tapers from core_width at top of slab, upwards, to top of waveguide
             with respect to the normal.
             a sidewall_angle = 10, will have 80 degrees with respect to the substrate.
+        box_material: bottom cladding refractive index, from the bottom of the core down.
+            Defaults to clad_material.
+        box_thickness: bottom cladding thickness (um), with clad_material below it.
+            Defaults to the bottom of the simulation region. Needs a box_material.
 
     ::
 
           __________________________
           |
-          |
+          |        clad_material
           |         width
           |     <---------->
           |      ___________   _ _ _
@@ -60,12 +69,15 @@ def get_mode_solver_rib(
           |slab_thickness    nslab  |
           |_________________________|
           |
-          |        clad_material
+          |        box_material
           |__________________________
           <------------------------>
                         sy
 
     """
+    if box_thickness is not None and box_material is None:
+        raise ValueError("box_thickness needs a box_material.")
+
     material_core = mp.Medium(index=core_material)
     material_clad = mp.Medium(index=clad_material)
     material_slab = mp.Medium(index=nslab or core_material)
@@ -75,18 +87,28 @@ def get_mode_solver_rib(
     # far away from the mode field.
     geometry_lattice = mp.Lattice(size=mp.Vector3(0, sy, sz))
 
+    # The core is centered at z=0, and the slab and the core share their bottom.
+    zmin = -core_thickness / 2
+
     geometry = []
+    if box_material is not None:
+        geometry.append(
+            get_bottom_cladding(
+                material=box_material, zmax=zmin, sz=sz, thickness=box_thickness
+            )
+        )
+
     if sidewall_angle:
         geometry.append(
             mp.Prism(
                 vertices=[
-                    mp.Vector3(y=-core_width / 2, z=0),
-                    mp.Vector3(y=core_width / 2, z=0),
-                    mp.Vector3(x=1, y=core_width / 2, z=0),
-                    mp.Vector3(x=1, y=-core_width / 2, z=0),
+                    mp.Vector3(y=-core_width / 2, z=zmin + slab_thickness),
+                    mp.Vector3(y=core_width / 2, z=zmin + slab_thickness),
+                    mp.Vector3(x=1, y=core_width / 2, z=zmin + slab_thickness),
+                    mp.Vector3(x=1, y=-core_width / 2, z=zmin + slab_thickness),
                 ],
                 height=core_thickness - slab_thickness,
-                center=mp.Vector3(z=0),
+                center=mp.Vector3(z=slab_thickness / 2),
                 sidewall_angle=np.deg2rad(sidewall_angle),
                 material=material_core,
             )
@@ -100,13 +122,16 @@ def get_mode_solver_rib(
             )
         )
 
-    geometry += [
-        mp.Block(
-            size=mp.Vector3(mp.inf, mp.inf, slab_thickness),
-            material=material_slab,
-            center=mp.Vector3(z=-slab_thickness / 2),
-        ),
-    ]
+    # Even a slab with no thickness would change the averaged index of the pixels
+    # where it crosses the sidewalls.
+    if slab_thickness:
+        geometry.append(
+            mp.Block(
+                size=mp.Vector3(mp.inf, mp.inf, slab_thickness),
+                material=material_slab,
+                center=mp.Vector3(z=zmin + slab_thickness / 2),
+            )
+        )
 
     # The k (i.e. beta, i.e. propagation constant) points to look at, in
     # units of 2*pi/um.  We'll look at num_k points from k_min to k_max.
@@ -138,6 +163,8 @@ def get_mode_solver_rib(
         slab_thickness=slab_thickness,
         core_material=core_material,
         clad_material=clad_material,
+        box_material=box_material,
+        box_thickness=box_thickness,
         sy=sy,
         sz=sz,
         resolution=resolution,

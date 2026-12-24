@@ -8,6 +8,8 @@ import numpy as np
 import pydantic
 from meep import mpb
 
+from gplugins.modes.get_bottom_cladding import get_bottom_cladding
+
 mpb.verbosity.mpb = 0
 
 tmp = pathlib.Path(tempfile.TemporaryDirectory().name).parent / "meep"
@@ -32,6 +34,8 @@ def get_mode_solver_coupler(
     resolution: int = 32,
     nmodes: int = 4,
     sidewall_angles: tuple[float, ...] | float | None = None,
+    box_material: float | None = None,
+    box_thickness: float | None = None,
 ) -> mpb.ModeSolver:
     """Returns mode_solver simulation.
 
@@ -44,6 +48,7 @@ def get_mode_solver_coupler(
         slab_thickness: thickness for the waveguide slab.
         core_material: core material refractive index.
         clad_material: clad material refractive index.
+            It surrounds the waveguides, except where there is a box_material.
         nslab: Optional slab material refractive index. Defaults to core_material.
         ymargin: margin in y.
         sz: simulation region thickness (um).
@@ -52,12 +57,16 @@ def get_mode_solver_coupler(
         sidewall_angles: waveguide sidewall angle (degrees),
             tapers from core_width at top of slab, upwards, to top of waveguide
             a sidewall_angle = 10, will have 80 degrees with respect to the substrate.
+        box_material: bottom cladding refractive index, from the bottom of the core down.
+            Defaults to clad_material.
+        box_thickness: bottom cladding thickness (um), with clad_material below it.
+            Defaults to the bottom of the simulation region. Needs a box_material.
 
     ::
 
           _____________________________________________________
           |
-          |
+          |                      clad_material
           |         widths[0]                 widths[1]
           |     <---------->     gaps[0]    <---------->
           |      ___________ <-------------> ___________      _
@@ -68,12 +77,15 @@ def get_mode_solver_coupler(
           |___________________________________________________|
           |
           |<--->                                         <--->
-          |ymargin               clad_material                   ymargin
+          |ymargin               box_material                    ymargin
           |____________________________________________________
           <--------------------------------------------------->
                                    sy
 
     """
+    if box_thickness is not None and box_material is None:
+        raise ValueError("box_thickness needs a box_material.")
+
     core_widths = core_widths or (core_width, core_width)
     gaps = gaps or (gap,)
     material_core = mp.Medium(index=core_material)
@@ -88,6 +100,12 @@ def get_mode_solver_coupler(
     geometry_lattice = mp.Lattice(size=mp.Vector3(0, sy, sz))
 
     geometry = []
+    if box_material is not None:
+        geometry.append(
+            get_bottom_cladding(
+                material=box_material, zmax=0, sz=sz, thickness=box_thickness
+            )
+        )
 
     y = -sy / 2 + ymargin
 
@@ -125,14 +143,16 @@ def get_mode_solver_coupler(
 
         y += gaps[i] + core_width
 
-    # define the 2D blocks for the strip and substrate
-    geometry += [
-        mp.Block(
-            size=mp.Vector3(mp.inf, mp.inf, slab_thickness),
-            material=material_slab,
-            center=mp.Vector3(z=slab_thickness / 2),
-        ),
-    ]
+    # Even a slab with no thickness would change the averaged index of the pixels
+    # where it crosses the sidewalls.
+    if slab_thickness:
+        geometry.append(
+            mp.Block(
+                size=mp.Vector3(mp.inf, mp.inf, slab_thickness),
+                material=material_slab,
+                center=mp.Vector3(z=slab_thickness / 2),
+            )
+        )
 
     # The k (i.e. beta, i.e. propagation constant) points to look at, in
     # units of 2*pi/um.  We'll look at num_k points from k_min to k_max.
@@ -169,6 +189,8 @@ def get_mode_solver_coupler(
         slab_thickness=slab_thickness,
         core_material=core_material,
         clad_material=clad_material,
+        box_material=box_material,
+        box_thickness=box_thickness,
         sy=sy,
         sz=sz,
         resolution=resolution,

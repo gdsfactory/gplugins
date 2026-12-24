@@ -42,6 +42,8 @@ def find_neff_vs_width(
         slab_thickness: thickness for the waveguide slab in um.
         core_material: core material refractive index.
         clad_material: clad material refractive index.
+        box_material: bottom cladding refractive index. Defaults to clad_material.
+        box_thickness: bottom cladding thickness (um). Defaults to the bottom of the cell.
         sy: simulation region width (um).
         sz: simulation region height (um).
         resolution: resolution (pixels/um).
