@@ -81,9 +81,16 @@ def cli(
         "netlist", help="Netlist file name, defaults to 'netlist'."
     ),
     picyaml_path: str = typer.Option("netlist", help="pic.yml path"),
+    pdk: str = typer.Option(..., help="Process design kit name."),
 ) -> None:
     """Command Line Interface for processing netlists using Typer."""
-    spice_to_yaml(netlist_path=netlist_path, mode=mode, picyaml_path=picyaml_path)
+    spice_to_yaml(
+        netlist_path=netlist_path,
+        mapping_path=mapping_file_name,
+        picyaml_path=picyaml_path,
+        pdk=pdk,
+        mode=mode,
+    )
 
 
 def get_netlists(
