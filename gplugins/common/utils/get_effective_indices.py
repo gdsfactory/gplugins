@@ -81,9 +81,11 @@ def get_effective_indices(
     def objective(
         e_eff: npt.NDArray[np.floating[Any]],
     ) -> npt.NDArray[np.floating[Any]]:
-        return 1 / np.tan(k_f(e_eff) * thickness) - (
-            k_f(e_eff) ** 2 - k_s(e_eff) * k_c(e_eff)
-        ) / (k_f(e_eff) * (k_s(e_eff) + k_c(e_eff)))
+        # for TM, k_f is divided by epsilon_core, but the phase needs the wavevector itself
+        phase = k_f(e_eff) * (epsilon_core if tm else 1) * thickness
+        return 1 / np.tan(phase) - (k_f(e_eff) ** 2 - k_s(e_eff) * k_c(e_eff)) / (
+            k_f(e_eff) * (k_s(e_eff) + k_c(e_eff))
+        )
 
     # scan roughly for indices
     # use a by 1e-10 smaller search area to avoid division by zero
