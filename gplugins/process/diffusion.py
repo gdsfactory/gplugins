@@ -126,10 +126,13 @@ def silicon_diffused_gaussian_profile(
     # return np.exp(-(z - z0)**2 / (2 * dz**2 + 4*Dconst*t)) * special.erf(-z0/dz * np.sqrt(Dconst*t/(dz**2 + 2*Dconst*t)) - np.sqrt(dz**2 / (4*Dconst*t*(dz**2 + 2*Dconst*t))) * z)
     # return dose / (4 * np.sqrt(2 * np.pi * (dz**2 + 2*Dconst*t))) * (H(z,t) + H(-1*z,t)) * special.erf((a - xx)/(2 * np.sqrt(Dconst * t)))
 
+    variance = dz**2 + 2 * Dconst * t  # um2
+
+    # 1e-4 converts the width from um to cm, so that the result is in ions/cm3
     return (
         dose
-        / (np.sqrt(2 * np.pi * (dz**2 + 2 * Dconst * t)))
-        * np.exp(-((z - z0) ** 2) / (dz**2 + 2 * Dconst * t))
+        / (np.sqrt(2 * np.pi * variance) * 1e-4)
+        * np.exp(-((z - z0) ** 2) / (2 * variance))
     )
 
 
