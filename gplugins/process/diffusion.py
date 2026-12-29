@@ -99,6 +99,11 @@ def silicon_diffused_gaussian_profile(
 ):
     """Returns diffused gaussian implantation profile for dopant in silicon.
 
+    The Gaussian assumes an infinite medium. No dopant is lost or reflected at the
+    silicon surface (z = 0), so part of the profile can spread to z < 0. Integrating
+    over z >= 0 then gives less than the implanted dose, for example 87.5 % for
+    phosphorus at 100 keV after 3600 s at 1000 C.
+
     Arguments:
         dopant: str name of implant
         dose: implant dose per unit area (/cm2)
