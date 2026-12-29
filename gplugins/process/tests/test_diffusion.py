@@ -21,11 +21,21 @@ def test_no_anneal_matches_implant(dopant: str) -> None:
 
 @pytest.mark.parametrize("t", [0, 600, 3600])
 def test_dose_is_conserved(t: float) -> None:
+    """The full Gaussian keeps the dose. z starts above the surface (z < 0) for this reason."""
     diffused = silicon_diffused_gaussian_profile(
         "phosphorus", dose=DOSE, E=100, t=t, T=1000, z=z
     )
     dose = np.trapezoid(diffused, z * 1e-4)  # um to cm
     np.testing.assert_allclose(dose, DOSE, rtol=1e-6)
+
+
+def test_dose_below_the_surface() -> None:
+    """In an infinite medium, part of the dose spreads to z < 0 and is missing from the silicon."""
+    diffused = silicon_diffused_gaussian_profile(
+        "phosphorus", dose=DOSE, E=100, t=3600, T=1000
+    )
+    dose = np.trapezoid(diffused, np.linspace(0, 1, 1000) * 1e-4)  # um to cm
+    np.testing.assert_allclose(dose / DOSE, 0.875, atol=1e-3)
 
 
 def test_variance_grows_by_2Dt() -> None:
