@@ -30,6 +30,10 @@ from gplugins.modes.types import Mode, ModeData
 
 mpb.verbosity.mpb = 0
 
+# Part of the cache key. Raise it when the same settings give other modes than
+# before, for example after a change to the geometry of the mode solvers.
+CACHE_VERSION = 2
+
 
 def find_modes_waveguide(
     tol: float = 1e-6,
@@ -143,6 +147,7 @@ def find_modes_waveguide(
         wavelength=wavelength,
         parity=parity,
         single_waveguide=single_waveguide,
+        cache_version=CACHE_VERSION,
         **kwargs,
     )
 

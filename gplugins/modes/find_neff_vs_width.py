@@ -35,8 +35,7 @@ def find_neff_vs_width(
         wavelength: wavelength in um.
         parity: mp.ODD_Y mp.EVEN_X for TE, mp.EVEN_Y for TM.
         filepath: Optional filepath to store the results.
-        overwrite: overwrite file even if exists on disk.
-
+        overwrite: compute again, even if the file or the modes are cached on disk.
 
     Keyword Args:
         slab_thickness: thickness for the waveguide slab in um.
@@ -60,6 +59,7 @@ def find_neff_vs_width(
             parity=parity,
             nmodes=nmodes,
             core_width=core_width,
+            overwrite=overwrite,
             **kwargs,
         )
         for mode_number in range(1, nmodes + 1):
