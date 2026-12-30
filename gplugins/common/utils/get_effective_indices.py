@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, cast
+from typing import Literal
 
 import numpy as np
-import numpy.typing as npt
-from scipy.optimize import fsolve
+from scipy.optimize import brentq
 
 
 def get_effective_indices(
@@ -17,7 +16,7 @@ def get_effective_indices(
     wavelength: float,
     polarization: Literal["te", "tm"],
 ) -> list[float]:
-    """Returns the effective refractive indices for a 1D mode.
+    """Returns the effective refractive indices of all guided modes, lowest first.
 
     Args:
         core_material: Refractive index of the core material.
@@ -51,60 +50,34 @@ def get_effective_indices(
         )
 
     """
-    epsilon_core = core_material**2
-    epsilon_cladding = clad_materialding**2
-    epsilon_substrate = nsubstrate**2
-
-    thickness *= 1e-6
-    wavelength *= 1e-6
-
-    if polarization == "te":
-        tm = False
-    elif polarization == "tm":
-        tm = True
-    else:
+    if polarization not in ("te", "tm"):
         raise ValueError('Polarization must be "te" or "tm"')
 
     k_0 = 2 * np.pi / wavelength
-
-    def k_f(e_eff: npt.NDArray[np.floating[Any]]) -> npt.NDArray[np.floating[Any]]:
-        return k_0 * np.sqrt(epsilon_core - e_eff) / (epsilon_core if tm else 1)
-
-    def k_s(e_eff: npt.NDArray[np.floating[Any]]) -> npt.NDArray[np.floating[Any]]:
-        return (
-            k_0 * np.sqrt(e_eff - epsilon_substrate) / (epsilon_substrate if tm else 1)
-        )
-
-    def k_c(e_eff: npt.NDArray[np.floating[Any]]) -> npt.NDArray[np.floating[Any]]:
-        return k_0 * np.sqrt(e_eff - epsilon_cladding) / (epsilon_cladding if tm else 1)
-
-    def objective(
-        e_eff: npt.NDArray[np.floating[Any]],
-    ) -> npt.NDArray[np.floating[Any]]:
-        # for TM, k_f is divided by epsilon_core, but the phase needs the wavevector itself
-        phase = k_f(e_eff) * (epsilon_core if tm else 1) * thickness
-        return 1 / np.tan(phase) - (k_f(e_eff) ** 2 - k_s(e_eff) * k_c(e_eff)) / (
-            k_f(e_eff) * (k_s(e_eff) + k_c(e_eff))
-        )
-
-    # scan roughly for indices
-    # use a by 1e-10 smaller search area to avoid division by zero
-    x = np.linspace(
-        min(epsilon_substrate, epsilon_cladding) + 1e-10, epsilon_core - 1e-10, 1000
-    )
-    indices_temp = x[np.abs(objective(x)) < 0.1]
-    if not len(indices_temp):
+    n_low = max(nsubstrate, clad_materialding)
+    if n_low >= core_material:
         return []
 
-    # and then use fsolve to get exact indices
-    indices_temp = cast(npt.NDArray[np.floating[Any]], fsolve(objective, indices_temp))
+    tm = polarization == "tm"
+    r_s = (core_material / nsubstrate) ** 2 if tm else 1
+    r_c = (core_material / clad_materialding) ** 2 if tm else 1
 
-    indices: list[float] = []
-    for index in indices_temp:
-        if not any(np.isclose(index, i, atol=1e-5) for i in indices):
-            indices.append(index)
+    def phase(neff: float) -> float:
+        """Phase across the film. It is m * pi for mode m, and falls steadily with neff."""
+        k_f = k_0 * np.sqrt(max(core_material**2 - neff**2, 0))
+        k_s = k_0 * np.sqrt(max(neff**2 - nsubstrate**2, 0))
+        k_c = k_0 * np.sqrt(max(neff**2 - clad_materialding**2, 0))
+        return k_f * thickness - np.arctan2(r_s * k_s, k_f) - np.arctan2(r_c * k_c, k_f)
 
-    return cast(list[float], np.sqrt(indices).tolist())
+    def mode_equation(neff: float, m: int) -> float:
+        return phase(neff) - m * np.pi
+
+    # each guided mode has exactly one root between n_low and core_material
+    number_of_modes = max(int(np.ceil(phase(n_low) / np.pi)), 0)
+    return sorted(
+        float(brentq(mode_equation, n_low, core_material, args=(m,), xtol=1e-13))
+        for m in range(number_of_modes)
+    )
 
 
 def test_effective_index() -> None:
