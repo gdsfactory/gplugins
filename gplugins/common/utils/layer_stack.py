@@ -104,10 +104,12 @@ def component_with_derived_layers(
                 continue
             output_layer = resolve_layer_tuple(first)
         if isinstance(layer, LogicalLayer | gf.technology.DerivedLayer):
-            for outer, holes in _expression_polygons(
-                component, layer, include_holes=True
-            ):
-                result.add_polygon(outer, layer=output_layer, holes=holes)
+            for polygon in _expression_polygons(component, layer):
+                result.add_polygon(
+                    list(polygon.exterior.coords),
+                    layer=output_layer,
+                    holes=[list(ring.coords) for ring in polygon.interiors],
+                )
         else:
             for polygon in layer_polygons(component, layer):
                 result.add_polygon(polygon, layer=output_layer)
@@ -119,7 +121,6 @@ def component_with_derived_layers(
 def _expression_polygons(
     component: gf.Component,
     expression: LogicalLayer | gf.technology.DerivedLayer,
-    include_holes: bool = False,
 ) -> list[Any]:
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
@@ -151,18 +152,9 @@ def _expression_polygons(
     if result.is_empty:
         return []
     parts = list(getattr(result, "geoms", [result]))
-    polygons = [
+    return [
         part for part in parts if part.geom_type == "Polygon" and not part.is_empty
     ]
-    if include_holes:
-        return [
-            (
-                list(part.exterior.coords),
-                [list(hole.coords) for hole in part.interiors],
-            )
-            for part in polygons
-        ]
-    return [list(part.exterior.coords) for part in polygons]
 
 
 def layer_polygons(component: gf.Component, layer: object) -> list[Any]:

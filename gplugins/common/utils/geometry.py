@@ -51,9 +51,12 @@ def polygons_to_shapely(
     """Convert gdsfactory polygon walks into one merged shapely geometry."""
     shapely_polygons = []
     for walk in polygons:
-        if len(walk) < 3:
+        if isinstance(walk, Polygon):
+            polygon = walk
+        elif len(walk) >= 3:
+            polygon = _polygonal(Polygon(walk).buffer(0))
+        else:
             continue
-        polygon = _polygonal(Polygon(walk).buffer(0))
         if polygon.is_empty:
             continue
         shapely_polygons.append(round_coordinates(polygon, round_tol))
