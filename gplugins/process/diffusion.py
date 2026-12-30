@@ -99,6 +99,11 @@ def silicon_diffused_gaussian_profile(
 ):
     """Returns diffused gaussian implantation profile for dopant in silicon.
 
+    The Gaussian assumes an infinite medium. No dopant is lost or reflected at the
+    silicon surface (z = 0), so part of the profile can spread to z < 0. Integrating
+    over z >= 0 then gives less than the implanted dose, for example 87.5 % for
+    phosphorus at 100 keV after 3600 s at 1000 C.
+
     Arguments:
         dopant: str name of implant
         dose: implant dose per unit area (/cm2)
@@ -126,10 +131,13 @@ def silicon_diffused_gaussian_profile(
     # return np.exp(-(z - z0)**2 / (2 * dz**2 + 4*Dconst*t)) * special.erf(-z0/dz * np.sqrt(Dconst*t/(dz**2 + 2*Dconst*t)) - np.sqrt(dz**2 / (4*Dconst*t*(dz**2 + 2*Dconst*t))) * z)
     # return dose / (4 * np.sqrt(2 * np.pi * (dz**2 + 2*Dconst*t))) * (H(z,t) + H(-1*z,t)) * special.erf((a - xx)/(2 * np.sqrt(Dconst * t)))
 
+    variance = dz**2 + 2 * Dconst * t  # um2
+
+    # 1e-4 converts the width from um to cm, so that the result is in ions/cm3
     return (
         dose
-        / (np.sqrt(2 * np.pi * (dz**2 + 2 * Dconst * t)))
-        * np.exp(-((z - z0) ** 2) / (dz**2 + 2 * Dconst * t))
+        / (np.sqrt(2 * np.pi * variance) * 1e-4)
+        * np.exp(-((z - z0) ** 2) / (2 * variance))
     )
 
 
