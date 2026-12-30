@@ -1,0 +1,1 @@
+Add group-delay (time-of-flight) extraction and RMS variation check for S-parameter spectra in `gplugins.common.utils.group_delay`.
