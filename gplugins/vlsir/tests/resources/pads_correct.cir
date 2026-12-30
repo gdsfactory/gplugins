@@ -3,7 +3,7 @@
 ;
 
 .SUBCKT pad_S100_100_LMTOP_PO0__fd0881f6
-+ __temp_net_0__
++ 1 2
 ; No parameters
 
 .ENDS
@@ -13,22 +13,22 @@
 ; No parameters
 
 x1
-+ tl,tr
++ tl,tr tr
 + pad_S100_100_LMTOP_PO0__fd0881f6
 + ; No parameters
 
 x2
-+ bl,br
++ tl,tr tl
 + pad_S100_100_LMTOP_PO0__fd0881f6
 + ; No parameters
 
 x3
-+ tl,tr
++ bl,br br
 + pad_S100_100_LMTOP_PO0__fd0881f6
 + ; No parameters
 
 x4
-+ bl,br
++ bl,br bl
 + pad_S100_100_LMTOP_PO0__fd0881f6
 + ; No parameters
 

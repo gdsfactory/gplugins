@@ -90,3 +90,12 @@ if __name__ == "__main__":
     module = pathlib.Path(__file__).parent.absolute()
 
     pytest.main(["-v", "-s", module / "test_dataprep_regions.py"])
+
+
+def test_region_booleans() -> None:
+    a = dp.Region(kernel.Region([kernel.Polygon([(0, 0), (4, 0), (4, 2), (0, 2)])]))
+    b = dp.Region(kernel.Region([kernel.Polygon([(2, 0), (6, 0), (6, 2), (2, 2)])]))
+    assert (a & b).area() == 4
+    assert (a | b).area() == 12
+    assert (a ^ b).area() == 8
+    assert a.interacting(b).area() == 8

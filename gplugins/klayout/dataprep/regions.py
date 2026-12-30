@@ -19,7 +19,7 @@ from gplugins.common.utils.regions import (
 _UNITS_PER_UM = 1e3
 
 
-def _unwrap(region: kernel.Region | Region) -> kernel.Region:
+def _unwrap(region: Any) -> Any:
     return region._region if isinstance(region, Region) else region
 
 
@@ -131,12 +131,27 @@ class Region:
             return attribute
 
         def method(*args: Any, **kwargs: Any) -> Any:
-            result = attribute(*args, **kwargs)
+            result = attribute(
+                *(_unwrap(arg) for arg in args),
+                **{key: _unwrap(arg) for key, arg in kwargs.items()},
+            )
             if isinstance(result, kernel.Region):
                 return Region(result, dbu=self.dbu)
             return result
 
         return method
+
+    def __and__(self, other: kernel.Region | Region) -> Region:
+        """Return the intersection."""
+        return Region(self._region & _unwrap(other), dbu=self.dbu)
+
+    def __or__(self, other: kernel.Region | Region) -> Region:
+        """Return the union."""
+        return boolean_or(self, other)
+
+    def __xor__(self, other: kernel.Region | Region) -> Region:
+        """Return the symmetric difference."""
+        return Region(self._region ^ _unwrap(other), dbu=self.dbu)
 
     def __iadd__(self, offset: float | int) -> Region:
         """Adds an offset to the layer."""

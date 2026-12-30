@@ -101,7 +101,7 @@ def centerline_voronoi_2_ports(
         port_widths.append(min_distance * 2)
 
     interpolated_points = resample_polygon_points_w_interpolator(
-        points, n_samples_coeff=2
+        np.vstack((points, points[0])), n_samples_coeff=2
     )
 
     for port, width in zip(port_list, port_widths):
