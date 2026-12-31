@@ -4,18 +4,20 @@ import inspect
 import itertools
 import json
 import shutil
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from math import inf
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from gdsfactory.typings import Ports
 import gdsfactory as gf
 import gmsh
+import numpy as np
 from gdsfactory.gpdk import LAYER_STACK
 from gdsfactory.technology import LayerStack
-from numpy import isfinite
+from gdsfactory.typings import Ports
+from meshwell.cad import cad
+from meshwell.mesh import mesh
 from pandas import read_csv
 
 from gplugins.common.base_models.simulation import ElectrostaticResults
@@ -29,9 +31,6 @@ from gplugins.common.utils.get_component_with_net_layers import (
     get_component_with_net_layers,
 )
 from gplugins.meshwell.get_meshwell_3D import get_meshwell_prisms
-from meshwell.cad import cad
-from meshwell.mesh import mesh
-from gdsfactory import logger
 
 ELECTROSTATIC_JSON = "electrostatic.json"
 ELECTROSTATIC_TEMPLATE = Path(__file__).parent / ELECTROSTATIC_JSON
@@ -48,74 +47,71 @@ def _deep_update(base: Mapping[str, Any], updates: Mapping[str, Any]) -> dict[st
     return result
 
 
+def _terminal_surfaces(
+    surfaces: Sequence[str],
+    port_names: Sequence[str],
+    conductors: set[str],
+    dielectrics: set[str],
+) -> tuple[list[list[str]], list[str], bool]:
+    """Group conductor interfaces that survive removal of the metal volumes."""
+    signals: dict[str, list[str]] = {name: [] for name in port_names}
+    ground: list[str] = []
+    for surface in surfaces:
+        sides = set(surface.split("___"))
+        metals = {side for side in sides if side.partition("@")[0] in conductors}
+        if len(metals) > 1:
+            raise ValueError(f"Conductors touch at {surface!r}")
+        if not metals or not sides.intersection(dielectrics):
+            continue
+        _, delimiter, terminal = metals.pop().partition("@")
+        if not delimiter:
+            ground.append(surface)
+        elif terminal in signals:
+            signals[terminal].append(surface)
+        else:
+            raise ValueError(f"Unknown terminal on {surface!r}")
+
+    for name, faces in signals.items():
+        if not faces:
+            raise ValueError(f"Terminal {name!r} has no dielectric interface")
+    floating = not ground
+    if len(signals) <= int(floating):
+        raise ValueError("Palace needs at least two conductors including the reference")
+    groups = list(signals.values())
+    if floating:
+        # A floating Maxwell matrix has a constant-potential null mode.
+        ground = groups.pop()
+    return groups, ground, floating
+
+
 def _generate_json(
     simulation_folder: Path,
     name: str,
     signals: Sequence[Sequence[str]],
-    bodies: dict[str, dict[str, Any]],
-    ground_layers: Iterable[str],
-    layer_stack: LayerStack,
+    bodies: dict[str, str],
+    ground: Sequence[str],
     material_spec: RFMaterialSpec,
     physical_name_to_dimtag_map: dict[str, tuple[int, int]],
-    background_tag: str | None = None,
     solver_config: Mapping[str, Any] | None = None,
 ) -> None:
-    """Generates a json file for capacitive Palace simulations.
-
-    Args:
-        simulation_folder: Folder where the json file will be saved.
-        name: Name of the simulation.
-        signals: List of lists of signal names.
-        bodies: Dictionary of bodies with their physical names as keys.
-        ground_layers: List of ground layer names.
-        layer_stack: Layer stack of the circuit.
-        material_spec: Dictionary of material specifications.
-        physical_name_to_dimtag_map: Dictionary mapping physical names to dimension tags.
-        background_tag: Physical name of the background.
-        solver_config: Dictionary of solver parameters given to https://awslabs.github.io/palace/stable/config/reference/.
-    """
-    # TODO: Generalise to merger with the Elmer implementations"""
-    used_materials = {v.material for v in layer_stack.layers.values()} | (
-        {background_tag} if background_tag else {}
-    )
-    used_materials = {
-        k: material_spec[k]
-        for k in used_materials
-        if isfinite(material_spec[k].get("relative_permittivity", inf))
-    }
-
+    """Write the Palace electrostatic problem for the active dielectric volumes."""
     with open(ELECTROSTATIC_TEMPLATE) as fp:
         palace_json_data = json.load(fp)
 
-    material_to_attributes_map = {
-        v["material"]: physical_name_to_dimtag_map[k][1]
-        for k, v in bodies.items()
-        if k in physical_name_to_dimtag_map
-    }
+    attributes: dict[str, list[int]] = {}
+    for body, material in bodies.items():
+        attributes.setdefault(material, []).append(physical_name_to_dimtag_map[body][1])
 
     palace_json_data["Model"]["Mesh"] = f"{name}.msh"
     palace_json_data["Domains"]["Materials"] = [
         {
-            "Attributes": [material_to_attributes_map[material]],
-            "Permittivity": props["relative_permittivity"],
+            "Attributes": tags,
+            "Permittivity": material_spec[material]["relative_permittivity"],
         }
-        for material, props in used_materials.items()
-        if material in material_to_attributes_map
+        for material, tags in attributes.items()
     ]
-    # TODO 3d volumes as pec???, not needed for capacitance
-    # palace_json_data['Boundaries']['PEC'] = {
-    #     'Attributes': [
-    #         physical_name_to_dimtag_map[pec][1] for pec in
-    #         (set(k for k, v in physical_name_to_dimtag_map.items() if v[0] == 3) - set(bodies) -
-    #          set(ground_layers))  # TODO same in Elmer??
-    #     ]
-    # }
     palace_json_data["Boundaries"]["Ground"] = {
-        "Attributes": [
-            physical_name_to_dimtag_map[layer][1]
-            for layer in ground_layers
-            if layer in physical_name_to_dimtag_map
-        ]
+        "Attributes": [physical_name_to_dimtag_map[layer][1] for layer in ground]
     }
 
     palace_json_data["Boundaries"]["Terminal"] = [
@@ -127,10 +123,6 @@ def _generate_json(
         }
         for i, signal_group in enumerate(signals, 1)
     ]
-
-    # palace_json_data["Boundaries"]["Postprocessing"]["SurfaceFlux"] = [
-    #     d | {"Type": "Electric"} for d in palace_json_data["Boundaries"]["Terminal"]
-    # ]
 
     if solver_config is not None:
         palace_json_data["Solver"] = _deep_update(
@@ -144,46 +136,26 @@ def _generate_json(
 
 def _palace(simulation_folder: Path, name: str, n_processes: int = 1) -> None:
     """Run simulations with Palace."""
-    # Try to find palace in PATH first
     palace = shutil.which("palace")
-
     if palace is None:
         raise RuntimeError("palace not found. Make sure it is available in your PATH.")
-    else:
-        # Palace found in PATH, use the original method
-        json_file = simulation_folder / f"{Path(name).stem}.json"
-
-        logger.info(f"   Running Palace simulation...")
-        logger.info(f"   Palace executable: {palace}")
-        logger.info(f"   JSON config file: {json_file}")
-        logger.info(f"   Simulation folder: {simulation_folder}")
-        logger.info(f"   Working directory contents before Palace:")
-        for item in simulation_folder.iterdir():
-            print(f"     - {item.name}")
-
-        try:
-            run_async_with_event_loop(
-                execute_and_stream_output(
-                    (
-                        [palace, json_file]
-                        if n_processes == 1
-                        else [palace, "-np", str(n_processes), json_file]
-                    ),
-                    shell=False,
-                    log_file_dir=simulation_folder,
-                    log_file_str=json_file.stem + "_palace",
-                    cwd=simulation_folder,
-                )
-            )
-        except Exception as e:
-            logger.info(f"   ❌ Palace execution failed: {e}")
-            raise
-
-    # Check results after Palace execution (regardless of method used)
-    logger.info(f"   Palace execution completed!")
-    logger.debug(f"   Working directory contents after Palace:")
-    for item in simulation_folder.iterdir():
-        logger.debug(f"     - {item.name}")
+    json_file = Path(name).with_suffix(".json")
+    command = [palace]
+    if n_processes != 1:
+        command.extend(["-np", str(n_processes)])
+    command.append(str(json_file))
+    process = run_async_with_event_loop(
+        execute_and_stream_output(
+            command,
+            shell=False,
+            log_file_dir=simulation_folder,
+            log_file_str=json_file.stem + "_palace",
+            cwd=simulation_folder,
+        )
+    )
+    if process.returncode:
+        log = simulation_folder / f"{json_file.stem}_palace_err.log"
+        raise RuntimeError(f"Palace exited with code {process.returncode}. See {log}")
 
 
 def _read_palace_results(
@@ -191,6 +163,7 @@ def _read_palace_results(
     mesh_filename: str,
     ports: Ports,
     is_temporary: bool,
+    floating: bool = False,
 ) -> ElectrostaticResults:
     """Fetch results from successful Palace simulations."""
     # terminal-C.csv holds the Maxwell coefficients; terminal-Cm.csv is the lumped matrix.
@@ -198,6 +171,21 @@ def _read_palace_results(
     raw_capacitance_matrix = read_csv(csv_file, dtype=float).values[
         :, 1:
     ]  # remove index
+
+    n = len(ports) - int(floating)
+    if (
+        raw_capacitance_matrix.shape != (n, n)
+        or not np.isfinite(raw_capacitance_matrix).all()
+    ):
+        raise ValueError(f"Expected a finite {n} by {n} Maxwell matrix in {csv_file}")
+    if floating:
+        # Charge conservation and potential-shift invariance fix the reference row and column.
+        matrix = np.empty((n + 1, n + 1))
+        matrix[:n, :n] = raw_capacitance_matrix
+        matrix[n, :n] = -raw_capacitance_matrix.sum(axis=0)
+        matrix[:n, n] = -raw_capacitance_matrix.sum(axis=1)
+        matrix[n, n] = raw_capacitance_matrix.sum()
+        raw_capacitance_matrix = matrix
 
     return ElectrostaticResults(
         capacitance_matrix={
@@ -234,6 +222,10 @@ def run_capacitive_simulation_palace(
     """Run electrostatic finite element method simulations using
     `Palace`_.
     Returns the field solution and resulting capacitance matrix.
+
+    Unported conductors are grounded. If all conductors have ports, the last
+    port is the reference for the field solves. The returned Maxwell matrix
+    includes all ports, with zero row and column sums for this floating case.
 
     .. note:: You should have `palace` in your PATH.
 
@@ -292,7 +284,7 @@ def run_capacitive_simulation_palace(
     simulation_folder = Path(simulation_folder or temp_dir.name)
     simulation_folder.mkdir(exist_ok=True, parents=True)
 
-    port_delimiter = "@"  # won't cause trouble unlike #
+    layer_stack = LayerStack(layers=dict(layer_stack.layers))
     boundary_delimiter = "boundary"
     filename = component.name + ".msh"
     if mesh_file:
@@ -339,70 +331,52 @@ def run_capacitive_simulation_palace(
             else {}
         )
     )
-    gmsh.merge(str(simulation_folder / filename))
-    mesh_surface_entities = [
-        gmsh.model.getPhysicalName(*dimtag)
-        for dimtag in gmsh.model.getPhysicalGroups(dim=2)
-    ]
-
-    # Signals are converted to Boundaries
-    ground_layers = {
-        k
-        for port in component.ports
-        for k, v in layer_stack.layers.items()
-        if compare_layerlevel_and_port_layers(v, port)
-        # and v.derived_layer is not None
-    }
-    # ports allowed only on metal
-
-    metal_surfaces = [
-        e for e in mesh_surface_entities if any(ground in e for ground in ground_layers)
-    ]
-    # Group signal BCs by ports
-    # TODO we need to remove the port-boundary surfaces for palace to work, why?
-    # TODO might as well remove the vacuum boundary and have just 2D sheets
-    metal_signal_surfaces_grouped = [
-        [e for e in metal_surfaces if port.name in e and boundary_delimiter not in e]
-        for port in component.ports
-    ]
-    metal_ground_surfaces = set(metal_surfaces) - set(
-        itertools.chain.from_iterable(metal_signal_surfaces_grouped)
-    )
-    ground_layers |= metal_ground_surfaces
-
-    # breakpoint()
-
-    # dielectrics
-    bodies = {
-        k: {
-            "material": v.material,
+    try:
+        gmsh.merge(str(simulation_folder / filename))
+        tags = {
+            gmsh.model.getPhysicalName(*dimtag): dimtag
+            for dimtag in gmsh.model.getPhysicalGroups()
         }
-        for k, v in layer_stack.layers.items()
-        if port_delimiter not in k and k not in ground_layers
-    }
-    if background_tag := (mesh_parameters or {}).get("background_tag", "vacuum"):
-        bodies = {**bodies, background_tag: {"material": background_tag}}
+        # Palace reads Gmsh 2.2 meshes through MFEM.
+        gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
+        gmsh.write(str(simulation_folder / filename))
+    finally:
+        gmsh.finalize()
 
-    # TODO refactor to not require this map, the same information could be transferred with the variables above
-    physical_name_to_dimtag_map = {
-        gmsh.model.getPhysicalName(*dimtag): dimtag
-        for dimtag in gmsh.model.getPhysicalGroups()
+    materials = {k: v.material for k, v in layer_stack.layers.items() if "@" not in k}
+    if background := (mesh_parameters or {}).get("background_tag", "vacuum"):
+        materials[background] = background
+    conductors = {
+        key
+        for key, level in layer_stack.layers.items()
+        if "@" not in key
+        and (
+            any(
+                compare_layerlevel_and_port_layers(level, port)
+                for port in component.ports
+            )
+            or material_spec.get(level.material, {}).get("relative_permittivity") == inf
+        )
     }
-    # Use msh version 2.2 for MFEM / Palace compatibility, see https://mfem.org/mesh-formats/#gmsh-mesh-formats
-    gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
-    gmsh.write(str(simulation_folder / filename))
-    gmsh.finalize()
-
+    bodies = {
+        key: material
+        for key, material in materials.items()
+        if key in tags and tags[key][0] == 3 and key not in conductors
+    }
+    signals, ground, floating = _terminal_surfaces(
+        [key for key, (dim, _) in tags.items() if dim == 2],
+        [port.name for port in component.ports],
+        conductors,
+        set(bodies),
+    )
     _generate_json(
         simulation_folder,
         component.name,
-        metal_signal_surfaces_grouped,
+        signals,
         bodies,
-        ground_layers,
-        layer_stack,
+        ground,
         material_spec,
-        physical_name_to_dimtag_map,
-        background_tag,
+        tags,
         solver_config,
     )
     _palace(simulation_folder, filename, n_processes)
@@ -412,6 +386,7 @@ def run_capacitive_simulation_palace(
         filename,
         component.ports,
         is_temporary=str(simulation_folder) == temp_dir.name,
+        floating=floating,
     )
     temp_dir.cleanup()
     return results
@@ -419,14 +394,12 @@ def run_capacitive_simulation_palace(
 
 if __name__ == "__main__":
     import json
-    import os
-    import tempfile
     from pathlib import Path
 
     c = gf.components.interdigital_capacitor()
     with TemporaryDirectory() as tmp_dir:
         r = run_capacitive_simulation_palace(c, simulation_folder=tmp_dir)
         # Print capacitance matrix
-        print(f"\n📈 CAPACITANCE MATRIX:")
+        print("\n📈 CAPACITANCE MATRIX:")
         for key, value in r.capacitance_matrix.items():
             print(f"   C[{key[0]},{key[1]}] = {value:.2e} F")

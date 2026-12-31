@@ -1,8 +1,9 @@
+import shutil
 from math import inf
 from pathlib import Path
 
 import gdsfactory as gf
-from meshwell.resolution import ConstantInField, ThresholdField
+import numpy as np
 import pytest
 from gdsfactory.component import Component
 from gdsfactory.components.analog.interdigital_capacitor import (
@@ -11,12 +12,17 @@ from gdsfactory.components.analog.interdigital_capacitor import (
 from gdsfactory.gpdk import LAYER
 from gdsfactory.technology import LayerStack
 from gdsfactory.technology.layer_stack import LayerLevel
+from meshwell.resolution import ConstantInField, ThresholdField
 
 from gplugins.palace import (
     run_capacitive_simulation_palace,
     run_scattering_simulation_palace,
 )
-from gplugins.palace.get_capacitance import _read_palace_results
+from gplugins.palace.get_capacitance import (
+    _palace,
+    _read_palace_results,
+    _terminal_surfaces,
+)
 
 layer_stack = LayerStack(
     layers=dict(
@@ -76,7 +82,11 @@ def get_reasonable_mesh_parameters_capacitance(c: Component):
             **{
                 f"bw@{port.name}___substrate": [
                     ThresholdField(
-                        sizemin=20, distmin=4, distmax=30, sizemax=100, apply_to="curves"
+                        sizemin=20,
+                        distmin=4,
+                        distmax=30,
+                        sizemax=100,
+                        apply_to="curves",
                     )
                 ]
                 # Older style:
@@ -120,6 +130,74 @@ def test_read_palace_results_reads_maxwell_capacitance_matrix(tmp_path: Path) ->
     assert results.field_file_location is None
 
 
+def test_reference_uses_only_dielectric_interfaces() -> None:
+    surfaces = [
+        "bw@p1___substrate",
+        "substrate___bw@p10",
+        "bw@p1___boundary",
+        "bw@p10___boundary",
+        "substrate___boundary",
+    ]
+    args = (["p1", "p10"], {"bw"}, {"substrate"})
+    assert _terminal_surfaces(surfaces, *args) == ([[surfaces[0]]], [surfaces[1]], True)
+    assert _terminal_surfaces([*surfaces, "bw___substrate"], *args) == (
+        [[surfaces[0]], [surfaces[1]]],
+        ["bw___substrate"],
+        False,
+    )
+    with pytest.raises(ValueError, match="p1.*no dielectric"):
+        _terminal_surfaces(surfaces[1:], *args)
+    with pytest.raises(ValueError, match="Conductors touch"):
+        _terminal_surfaces([*surfaces, "bw@p1___bw@p10"], *args)
+
+
+def test_floating_maxwell_matrix(tmp_path: Path) -> None:
+    postpro = tmp_path / "postpro"
+    postpro.mkdir()
+    csv = postpro / "terminal-C.csv"
+    csv.write_text(",1,2\n1,5,-2\n2,-2,4\n")
+    ports = [
+        gf.Port(name=name, orientation=0, center=(0, 0), width=1, layer=LAYER.WG)
+        for name in ("p1", "p2", "ref")
+    ]
+    result = _read_palace_results(tmp_path, "mesh.msh", ports, True, floating=True)
+    np.testing.assert_array_equal(
+        result.raw_capacitance_matrix, [[5, -2, -3], [-2, 4, -2], [-3, -2, 5]]
+    )
+    with pytest.raises(ValueError, match="finite 3 by 3"):
+        _read_palace_results(tmp_path, "mesh.msh", ports, True)
+
+
+def test_palace_failure_reports_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable = shutil.which("false")
+    if executable is None:
+        pytest.skip("No false executable")
+    monkeypatch.setattr(
+        "gplugins.palace.get_capacitance.shutil.which", lambda _: executable
+    )
+    with pytest.raises(RuntimeError, match="Palace exited with code 1"):
+        _palace(tmp_path, "geometry.msh")
+
+
+def test_grounded_capacitor(geometry: Component, tmp_path: Path) -> None:
+    component = geometry.dup()
+    component.add_rectangle(LAYER.WG, -30, -10, -20, 35)
+    result = run_capacitive_simulation_palace(
+        component,
+        layer_stack=layer_stack,
+        material_spec=material_spec,
+        mesh_parameters=get_reasonable_mesh_parameters_capacitance(component),
+        simulation_folder=tmp_path,
+    )
+    matrix = result.raw_capacitance_matrix
+    assert matrix.shape == (2, 2)
+    assert np.all(matrix.sum(axis=1) > 0)
+    assert matrix[0, 1] < 0
+    np.testing.assert_allclose(matrix, matrix.T, atol=0, rtol=1e-5)
+
+
 def test_palace_capacitance_simulation_runs(geometry, tmp_path) -> None:
     results = run_capacitive_simulation_palace(
         geometry,
@@ -128,7 +206,11 @@ def test_palace_capacitance_simulation_runs(geometry, tmp_path) -> None:
         mesh_parameters=get_reasonable_mesh_parameters_capacitance(geometry),
         simulation_folder=tmp_path,
     )
-    assert results.capacitance_matrix
+    matrix = results.raw_capacitance_matrix
+    assert matrix.shape == (2, 2)
+    assert matrix[0, 0] > 0
+    np.testing.assert_allclose(matrix, matrix[0, 0] * np.array([[1, -1], [-1, 1]]))
+    assert set(layer_stack.layers) == {"bw", "substrate"}
     assert results.mesh_location
     assert results.field_file_location
 
