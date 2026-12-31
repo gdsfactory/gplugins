@@ -2,7 +2,7 @@
 import gdsfactory as gf
 from meshwell.polyprism import PolyPrism
 from meshwell.polysurface import PolySurface
-from typing import Dict, List, Sequence
+from typing import List, Sequence
 from shapely.geometry import Polygon, MultiPolygon, LineString, Point
 import math
 from gdsfactory.add_padding import add_padding, add_padding_container
