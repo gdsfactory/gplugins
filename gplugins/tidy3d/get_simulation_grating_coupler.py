@@ -297,8 +297,6 @@ def get_simulation_grating_coupler(
         material_spec = material_name_to_tidy3d.get(material_name, material_name)
         medium = get_medium(spec=material_spec)
 
-        # Get polygons for the current layer
-        polygons = polygons_per_layer[layer_tuple]
         polygons = td.PolySlab.from_gds(
             gds_cell=component_extended_cell,
             gds_layer=layer_tuple[0],

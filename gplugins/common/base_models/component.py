@@ -5,7 +5,7 @@ from typing import TypeAlias
 import gdsfactory as gf
 import numpy as np
 from gdsfactory.component import Component
-from gdsfactory.pdk import get_layer_name, get_layer_stack
+from gdsfactory.pdk import get_layer_name
 from gdsfactory.technology import DerivedLayer, LayerLevel, LayerStack, LogicalLayer
 from numpy.typing import NDArray
 from pydantic import (
@@ -16,11 +16,7 @@ from pydantic import (
 )
 
 from ..types import AnyRegion, GFComponent
-from ..utils.geometry import (
-    cleanup_component,
-    cleanup_component_layermap,
-    fuse_polygons,
-)
+from ..utils.geometry import cleanup_component
 from ..utils.layer_stack import resolve_layer_tuple
 from ..utils.regions import region_bounds_um
 

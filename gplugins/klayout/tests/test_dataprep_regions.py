@@ -60,8 +60,10 @@ def test_region_operations(mock_region) -> None:
     r -= 5
     assert isinstance(r, dp.Region)
 
-    with pytest.raises(ValueError):
-        r + "invalid_type"
+    with pytest.raises(TypeError):
+        _ = r + "invalid_type"
+    with pytest.raises(TypeError):
+        _ = r - "invalid_type"
 
     r1 = r + mock_region
     assert isinstance(r1, dp.Region)

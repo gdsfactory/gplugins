@@ -169,7 +169,7 @@ class Region:
             return size(self, element, self.dbu)
         if isinstance(element, kernel.Region | Region):
             return boolean_or(self, element)
-        raise ValueError(f"Cannot add type {type(element)} to region")
+        return NotImplemented
 
     def __sub__(self, element: float | int | kernel.Region | Region) -> Region:
         """Subtracts an element from the region."""
@@ -177,7 +177,7 @@ class Region:
             return size(self, -element, self.dbu)
         if isinstance(element, kernel.Region | Region):
             return boolean_not(self, element)
-        raise ValueError(f"Cannot subtract type {type(element)} from region")
+        return NotImplemented
 
     def copy(self) -> Region:
         return copy(self)
