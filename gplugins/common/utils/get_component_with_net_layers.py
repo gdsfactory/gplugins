@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import gdsfactory as gf
-import shapely
 from gdsfactory import Component
+from gdsfactory._gdsf import kernel
 from gdsfactory.technology import LayerLevel, LayerStack, LogicalLayer
 from gdsfactory.typings import Port
-from shapely.geometry import Point, Polygon
 
 from gplugins.common.utils.layer_stack import (
     replace_layer_level,
@@ -74,8 +73,20 @@ def _polygon_touches_port(
     dbu: float,
 ) -> bool:
     """Return whether a polygon, expanded by three database units, covers the port."""
-    shape = shapely.make_valid(Polygon(polygon))
-    return shape.buffer(3 * dbu).covers(Point(port.center))
+    points = [
+        (round(point[0] / dbu), round(point[1] / dbu)) for point in polygon
+    ]
+    if len(points) > 1 and points[0] == points[-1]:
+        points = points[:-1]
+    if len(points) < 3:
+        return False
+    region = kernel.Region([kernel.Polygon(points)]).sized(3)
+    return (
+        region.point_in_region(
+            (round(port.center[0] / dbu), round(port.center[1] / dbu))
+        )
+        != kernel.PointLocation.Outside
+    )
 
 
 def get_component_with_net_layers(
@@ -116,7 +127,10 @@ def get_component_with_net_layers(
             if compare_layerlevel_and_port_layers(level, port)
         ]
         for polygon in polygons:
-            if _polygon_touches_port(polygon, port, component.kcl.dbu):
+            points = [tuple(point) for point in polygon]
+            if len(points) > 1 and points[0] == points[-1]:
+                points = points[:-1]
+            if _polygon_touches_port(points, port, component.kcl.dbu):
                 for j, old_layerlevel in enumerate(layerlevels_touching_port):
                     new_layer_number = (
                         new_layers_init[0] + i,
@@ -131,9 +145,9 @@ def get_component_with_net_layers(
                                 name=name,
                                 mesh_order=old_layerlevel.mesh_order - 1,
                             )
-                    net_component.add_polygon(polygon, layer=new_layer_number)
+                    net_component.add_polygon(points, layer=new_layer_number)
             else:
-                net_component.add_polygon(polygon, layer=port_layer)
+                net_component.add_polygon(points, layer=port_layer)
 
     net_component.name = f"{component.name}_net_layers"
     return net_component

@@ -9,7 +9,10 @@ import tempfile
 from gplugins.path_length_analysis.utils import (
     smoothed_savgol_filter,
 )
-from gplugins.path_length_analysis.path_length_analysis_from_gds import extract_paths
+from gplugins.path_length_analysis.path_length_analysis_from_gds import (
+    centerline_voronoi_2_ports,
+    extract_paths,
+)
 
 
 @pytest.fixture
@@ -150,3 +153,11 @@ def test_extract_paths_under_sampling(simple_bend):
 
     # The path with under_sampling=2 should have fewer points
     assert len(paths2[key].points) <= len(paths1[key].points)
+
+
+def test_centerline_samples_closing_edge() -> None:
+    ports = list(gf.components.straight(length=10, width=1).ports)
+    edge = [(x, 0.5 + 0.3 * np.sin(np.pi * x / 10)) for x in np.linspace(0, 10, 21)]
+    outer = [(0, -0.5), *edge, (10, -0.5)]
+    points = centerline_voronoi_2_ports((outer, []), ports)
+    assert 0.1 < points[:, 1].max() < 0.2

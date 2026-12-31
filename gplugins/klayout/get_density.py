@@ -1,3 +1,4 @@
+import math
 import os
 from pathlib import Path
 
@@ -5,43 +6,21 @@ import gdsfactory as gf
 import matplotlib.cm as cm
 import matplotlib.pyplot as plt
 import numpy as np
+from gdsfactory._gdsf import kernel
 from gdsfactory.typings import Layer
-from klayout.db import Box, Layout, Polygon, TileOutputReceiver, TilingProcessor
 
+from gplugins.common.utils.regions import component_layer_region
 from gplugins.typings import NDArrayF
 
 DEFAULT_THREADS = max(1, os.cpu_count() or 1)
 
 
-class DensityOutputReceiver(TileOutputReceiver):
-    def __init__(self) -> None:
-        """Output receiver for density data."""
-        super().__init__()
-        self.data: list[tuple[float, float, float]] = []
-
-    def put(
-        self, ix: int, iy: int, tile: Box, obj: float, dbu: float, clip: bool
-    ) -> None:
-        """Put density data into the receiver.
-
-        Arguments:
-            ix: index position of the tile along the x-axis in a grid of tiles.
-            iy: index position of the tile along the y-axis in a grid of tiles.
-            tile: x-y boundaries of the tile (Klayout Box object)
-            obj: density value (for this task)
-            dbu: database units per user unit.
-            clip: flag indicating if the tile has been clipped.
-
-        Add data as:
-            (tile_center_x, tile_center_y, density)
-        """
-        self.data.append(
-            (
-                (tile.left * dbu + tile.right * dbu) / 2,
-                (tile.bottom * dbu + tile.top * dbu) / 2,
-                obj,
-            )
-        )
+def _tile_centers(low: float, high: float, tile: float) -> list[float]:
+    """Return centers of tiles covering a bbox, centered on the bbox."""
+    count = max(1, math.ceil((high - low) / tile))
+    center = (low + high) / 2
+    start = center - count * tile / 2
+    return [start + (index + 0.5) * tile for index in range(count)]
 
 
 def calculate_density(
@@ -59,13 +38,12 @@ def calculate_density(
         gdspath (Path): The path to the GDS file.
         layer (Layer): The layer for which to calculate density (layer number, datatype).
         cellname (str | None, optional): The name of the cell to consider for the density heatmap. Defaults to all top cells.
-        tile_size (Tuple, optional): The size of the tiles (width, height) in database units. Defaults to (200, 200).
-        threads (int, optional): The number of threads to use for processing. Defaults to total number of threads.
+        tile_size (Tuple, optional): The size of the tiles (width, height) in microns. Defaults to (200, 200).
+        threads (int, optional): Accepted for compatibility. The kernel calculation runs serially.
 
     Returns:
         list: A list of tuples, each containing the center x-coordinate, center y-coordinate, and density of each tile.
     """
-    # Validate input
     (xmin, ymin), (xmax, ymax) = get_gds_bbox(
         gdspath=gdspath, layer=layer, cellname=cellname
     )
@@ -74,31 +52,33 @@ def calculate_density(
             f"Too large tile size {tile_size} for bbox {(xmin, ymin), (xmax, ymax)}: reduce tile size (and merge later if needed)."
         )
 
-    # Get GDS
-    ly = Layout()
-    ly.read(str(gdspath))
-    li = ly.layer(layer[0], layer[1])
-    si = ly.top_cell().begin_shapes_rec(li)
+    component = gf.import_gds(gdspath, cellname=cellname)
+    region = component_layer_region(component, layer)
+    dbu = component.kcl.dbu
 
-    # Setup and execute task
-    tp = TilingProcessor()
-    out_receiver = DensityOutputReceiver()
-    tp.output("res", out_receiver)
-    tp.input("input", si)
-    tp.dbu = ly.dbu
-    tp.tile_size(tile_size[0], tile_size[1])
-    tp.threads = threads
-    tp.queue(
-        "_tile && (var d = to_f(input.area(_tile.bbox)) / to_f(_tile.bbox.area); _output(res, d))"
-    )
-    tp.execute("Density map")
+    tile_width, tile_height = tile_size
+    tile_area = tile_width * tile_height
+    centers_x = _tile_centers(xmin, xmax, tile_width)
+    centers_y = _tile_centers(ymin, ymax, tile_height)
 
-    return out_receiver.data
+    density_data = []
+    for cy in centers_y:
+        y0 = round((cy - tile_height / 2) / dbu)
+        y1 = round((cy + tile_height / 2) / dbu)
+        for cx in centers_x:
+            x0 = round((cx - tile_width / 2) / dbu)
+            x1 = round((cx + tile_width / 2) / dbu)
+            tile = kernel.Region(
+                [kernel.Polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])]
+            )
+            density = (region & tile).area() * dbu**2 / tile_area
+            density_data.append((cx, cy, density))
+    return density_data
 
 
 def get_layer_polygons(
     gdspath: Path, layer: Layer, cellname: str | None = None
-) -> dict[tuple[int, int] | str | int, list[Polygon]]:
+) -> dict[tuple[int, int] | str | int, list]:
     """Extracts polygons from a specified layer in a GDS file using gdsfactory.
 
     Args:
@@ -316,8 +296,8 @@ def plot_density_heatmap(
         gdspath (Path): The path to the GDS file for which the density heatmap is to be plotted.
         layer (Layer): The specific layer within the GDS file for which the density heatmap is to be generated.
         cellname (str | None, optional): The name of the cell to consider for the density heatmap. Defaults to all top cells.
-        tile_size (Tuple, optional): The dimensions (width, height) of each tile, in database units, used for density calculation. Defaults to (200, 200).
-        threads (int, optional): The number of threads to utilize for processing the density calculations. Defaults to the total number of threads.
+        tile_size (Tuple, optional): The dimensions (width, height) of each tile, in microns, used for density calculation. Defaults to (200, 200).
+        threads (int, optional): Accepted for compatibility. The kernel calculation runs serially.
         cmap (Colormap, optional): The matplotlib colormap to use for the heatmap. Defaults to cm.Reds.
         title (str | None, optional): The title for the heatmap plot. If None, a default title is generated based on layer and tile size. Defaults to None.
         visualize_with_full_gds (bool, optional): Flag indicating whether to consider the full extent of the GDS file for plotting. Defaults to True.

@@ -54,7 +54,7 @@ def initialize_sde(
     """
     output_str = ""
 
-    get_mask = gf.partial(get_sentaurus_mask_3D)
+    get_mask = gf.partial(get_sentaurus_mask_3D, dbu=component.kcl.dbu)
 
     # Cleanup gds polygons
     layer_polygons_dict = cleanup_component_layermap(

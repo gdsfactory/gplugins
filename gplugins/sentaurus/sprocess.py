@@ -82,10 +82,13 @@ def initialize_sprocess(
     # Parse 2D or 3D
     if xsection_bounds:
         get_mask = gf.partial(
-            get_sentaurus_mask_2D, xsection_bounds=xsection_bounds, u_offset=u_offset
+            get_sentaurus_mask_2D,
+            xsection_bounds=xsection_bounds,
+            u_offset=u_offset,
+            dbu=component.kcl.dbu,
         )
     else:
-        get_mask = gf.partial(get_sentaurus_mask_3D)
+        get_mask = gf.partial(get_sentaurus_mask_3D, dbu=component.kcl.dbu)
 
     # Cleanup gds polygons
     layer_polygons_dict = cleanup_component_layermap(

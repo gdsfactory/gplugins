@@ -15,9 +15,10 @@ from pydantic import (
     computed_field,
 )
 
-from ..types import AnyShapelyPolygon, GFComponent
+from ..types import AnyRegion, GFComponent
 from ..utils.geometry import cleanup_component
 from ..utils.layer_stack import resolve_layer_tuple
+from ..utils.regions import region_bounds_um
 
 Coordinate: TypeAlias = tuple[float, float]
 
@@ -119,7 +120,7 @@ class LayeredComponentBase(BaseModel):
 
     @computed_field
     @cached_property
-    def polygons(self) -> dict[str, AnyShapelyPolygon]:
+    def polygons(self) -> dict[str, AnyRegion]:
         return cleanup_component(
             self.gds_component, self.layer_stack, round_tol=3, simplify_tol=1e-3
         )
@@ -129,7 +130,7 @@ class LayeredComponentBase(BaseModel):
         layers = {
             k: v
             for k, v in self.layer_stack.layers.items()
-            if not self.polygons[k].is_empty
+            if not self.polygons[k].is_empty()
             and v.zmin is not None
             and v.thickness is not None
         }
@@ -201,7 +202,7 @@ class LayeredComponentBase(BaseModel):
 
     @cached_property
     def device_layers(self) -> tuple[str, ...]:
-        component_layers = set(self.component.layers)
+        component_layers = {tuple(layer) for layer in self.component.layers}
         layers = []
         for name, level in self.layer_stack.layers.items():
             try:
@@ -258,7 +259,9 @@ class LayeredComponentBase(BaseModel):
         self, layername: str
     ) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
         layer = self.layer_stack[layername]
-        bounds_xy = self.polygons[layername].bounds
+        (xmin, ymin), (xmax, ymax) = region_bounds_um(
+            self.polygons[layername], dbu=self.gds_component.kcl.dbu
+        )
         zmin, zmax = sorted([layer.zmin, layer.zmin + layer.thickness])
 
         if layername == self.bottom_layer:
@@ -266,7 +269,7 @@ class LayeredComponentBase(BaseModel):
         if layername == self.top_layer:
             zmax += self.pad_z
 
-        return (*bounds_xy[:2], zmin), (*bounds_xy[2:], zmax)
+        return (xmin, ymin, zmin), (xmax, ymax, zmax)
 
     def get_layer_center(self, layername: str) -> tuple[float, float, float]:
         bbox = self.get_layer_bbox(layername)

@@ -1,0 +1,1 @@
+Use the gdsfactory Rust kernel for DRC, density, dataprep and plugin geometry. Keep KLayout for netlist extraction and Shapely at the meshing boundary.

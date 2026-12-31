@@ -1,8 +1,29 @@
 import operator
 from functools import reduce
 
-import shapely
+from gdsfactory._gdsf import kernel
 from gdsfactory.typings import Layer, LayerSpecs
+
+from gplugins.common.utils.regions import points_to_dbu, region_to_polygons
+
+
+def _to_region(polygons, dbu: float = 1e-3) -> kernel.Region:
+    """Convert a shapely geometry or kernel Region to a kernel Region."""
+    if isinstance(polygons, kernel.Region):
+        return polygons
+    if hasattr(polygons, "geoms"):
+        polygons = polygons.geoms
+    region = kernel.Region()
+    for polygon in polygons if hasattr(polygons, "__iter__") else [polygons]:
+        if hasattr(polygon, "exterior"):
+            outer = points_to_dbu(list(polygon.exterior.coords), dbu)
+            holes = [
+                points_to_dbu(list(hole.coords), dbu) for hole in polygon.interiors
+            ]
+            region = region | kernel.Region([kernel.Polygon(outer, holes)])
+        else:
+            region = region | kernel.Region([polygon])
+    return region
 
 
 def get_mask_polygons(
@@ -13,39 +34,51 @@ def get_mask_polygons(
     layers_diff,
     layers_xor,
     buffer_tol=1e-3,
+    dbu: float = 1e-3,
 ):
     """(3D simulations) Returns mask polygons for the combination of layers."""
-    layer_polygons = layer_polygons_dict[layer]
+    layer_polygons = _to_region(layer_polygons_dict[layer], dbu)
 
     for or_layer in layers_or:
-        layer_polygons = layer_polygons | layer_polygons_dict[or_layer]
+        layer_polygons = layer_polygons | _to_region(layer_polygons_dict[or_layer], dbu)
     for and_layer in layers_and:
-        layer_polygons = layer_polygons & layer_polygons_dict[and_layer]
+        layer_polygons = layer_polygons & _to_region(layer_polygons_dict[and_layer], dbu)
     for diff_layer in layers_diff:
-        layer_polygons = layer_polygons - layer_polygons_dict[diff_layer]
+        layer_polygons = layer_polygons - _to_region(layer_polygons_dict[diff_layer], dbu)
     for xor_layer in layers_xor:
-        layer_polygons = layer_polygons ^ layer_polygons_dict[xor_layer]
+        layer_polygons = layer_polygons ^ _to_region(layer_polygons_dict[xor_layer], dbu)
 
-    return layer_polygons.buffer(-buffer_tol, join_style=2).buffer(
-        buffer_tol, join_style=2
-    )
+    rounded = round(buffer_tol / dbu)
+    return layer_polygons.sized(-rounded, 2).sized(rounded, 2)
 
 
-def add_mask_polygons(layer_polygons):
+def add_mask_polygons(layer_polygons, dbu: float = 1e-3):
     """Returns polygons strings for 3D masks."""
     return_str_lines = []
-    for _i, polygon in enumerate(
-        layer_polygons.geoms if hasattr(layer_polygons, "geoms") else [layer_polygons]
-    ):
-        if not polygon.is_empty:
-            coordinates_x = [x for x, y in polygon.exterior.coords][:-1]
-            coordinates_y = [y for x, y in polygon.exterior.coords][:-1]
-            coordinates = reduce(operator.add, zip(coordinates_x, coordinates_y))
-            segments = ""
-            for coordinate in coordinates:
-                segments += f"{coordinate:1.3f} "
-            line = f"(list {segments})"
-            return_str_lines.append(line)
+    polygons = (
+        region_to_polygons(layer_polygons, dbu)
+        if isinstance(layer_polygons, kernel.Region)
+        else [
+            (list(polygon.exterior.coords)[:-1], [])
+            for polygon in (
+                layer_polygons.geoms
+                if hasattr(layer_polygons, "geoms")
+                else [layer_polygons]
+            )
+            if not polygon.is_empty
+        ]
+    )
+    for outer, _holes in polygons:
+        if not outer:
+            continue
+        coordinates_x = [x for x, y in outer]
+        coordinates_y = [y for x, y in outer]
+        coordinates = reduce(operator.add, zip(coordinates_x, coordinates_y))
+        segments = ""
+        for coordinate in coordinates:
+            segments += f"{coordinate:1.3f} "
+        line = f"(list {segments})"
+        return_str_lines.append(line)
     return return_str_lines
 
 
@@ -57,6 +90,7 @@ def get_sentaurus_mask_3D(
     layers_and: LayerSpecs = None,
     layers_diff: LayerSpecs = None,
     layers_xor: LayerSpecs = None,
+    dbu: float = 1e-3,
 ) -> list[str]:
     """Returns the 3D Sentaurus mask script line for the given layer + extra layers.
 
@@ -86,27 +120,27 @@ def get_sentaurus_mask_3D(
             layers_and=layers_and,
             layers_diff=layers_diff,
             layers_xor=layers_xor,
+            dbu=dbu,
         )
 
     # Add mask step
     return_str += f'(sdepe:generate-mask "{name}" (list\n'
-    polygon_strings = add_mask_polygons(layer_polygons)
+    polygon_strings = add_mask_polygons(layer_polygons, dbu=dbu)
     for i, polygon_string in enumerate(polygon_strings):
         return_str += polygon_string
         if i < len(polygon_strings):
             return_str += "\n"
     return_str += "))\n"
 
-    if layer_polygons:
-        exists = True
-    else:
-        exists = False
+    exists = bool(layer_polygons)
 
     return return_str, exists
 
 
 if __name__ == "__main__":
-    test_polygon = shapely.Polygon([(0, 0), (0, 1), (1, 1), (1, 0)])
+    test_polygon = kernel.Region(
+        [kernel.Polygon([(0, 0), (0, 1000), (1000, 1000), (1000, 0)])]
+    )
 
     test_layer_polygons_dict = {}
     test_layer_polygons_dict[(10, 0)] = test_polygon

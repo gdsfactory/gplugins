@@ -2,8 +2,7 @@ from functools import lru_cache
 
 import gdsfactory as gf
 import numpy as np
-import shapely.geometry as sg
-import shapely.ops as so
+from gdsfactory._gdsf import kernel
 from natsort import natsorted
 
 
@@ -174,17 +173,11 @@ def get_ports(child, parent=None):
     x0, x1 = min(x0, x1), max(x0, x1)
     y0, y1 = min(y0, y1), max(y0, y1)
 
-    n = sg.LineString(coordinates=[(x0, y1), (x1, y1)])
-    e = sg.LineString(coordinates=[(x1, y0), (x1, y1)])
-    s = sg.LineString(coordinates=[(x0, y0), (x1, y0)])
-    w = sg.LineString(coordinates=[(x0, y0), (x0, y1)])
-
     def orientation(x, y):
-        p = sg.Point((x, y))
-        dn = n.distance(p)
-        de = e.distance(p)
-        ds = s.distance(p)
-        dw = w.distance(p)
+        dn = abs(y - y1)
+        de = abs(x - x1)
+        ds = abs(y - y0)
+        dw = abs(x - x0)
         i = np.argmin([dn, de, ds, dw])
         return ["n", "e", "s", "w"][i]
 
@@ -213,11 +206,7 @@ def get_icon_poly(name):
         return taper
     c = gf.get_component(name)
     layer_priority = {lay: i for i, lay in enumerate(most_common_layers())}
-    polys = {}
-    for layer, p in c.get_polygons_points(by="tuple").items():
-        if layer not in polys:
-            polys[layer] = []
-        polys[layer].append(p)
+    polys = dict(c.get_polygons_points(by="tuple"))
     polys_priority = {layer_priority.get(lay, None): ps for lay, ps in polys.items()}
     polys_priority = {pr: ps for pr, ps in polys_priority.items() if pr is not None}
     if not polys_priority:
@@ -225,9 +214,19 @@ def get_icon_poly(name):
     polys = min(polys_priority.items(), key=lambda x: x[0])[1]
     if not polys:
         return default
-    polys = [sg.Polygon(p) for p in polys]
-    polys = so.unary_union(polys)
-    polys = _extract_vertices(polys)
+    dbu = c.kcl.dbu
+    region = kernel.Region(
+        [
+            kernel.Polygon(
+                [(round(x / dbu), round(y / dbu)) for x, y in polygon[:-1]]
+                if np.allclose(polygon[0], polygon[-1])
+                else [(round(x / dbu), round(y / dbu)) for x, y in polygon]
+            )
+            for polygon in polys
+            if len(polygon) >= 3
+        ]
+    ).merged()
+    polys = _extract_vertices(region, dbu)
     if not polys:
         return default
     poly = rdp(polys[0])
@@ -244,13 +243,13 @@ def get_icon_poly(name):
     return poly
 
 
-def _extract_vertices(geometry):
-    if geometry.geom_type == 'Polygon':
-        return [list(geometry.exterior.coords)]
-    elif geometry.geom_type == 'MultiPolygon':
-        return [list(p.exterior.coords) for p in geometry.geoms]
-    else:
-        raise TypeError(f"Unhandled geometry type: {geometry.geom_type}")
+def _extract_vertices(region, dbu):
+    vertices = []
+    for polygon in region.each():
+        points = [(x * dbu, y * dbu) for x, y in polygon.outer.points()]
+        if points:
+            vertices.append(points)
+    return vertices
 
 def rdp(poly, eps=0.1):
     poly = np.asarray(poly)
@@ -382,9 +381,10 @@ def most_common_layers():
             continue
         try:
             cell = cellfunc()
+            cell_layers = list(cell.layers)
         except Exception:
             continue
-        for layer in cell.layers:
+        for layer in cell_layers:
             layers[layer] = layers.get(layer, 0) + 1
     return [lay for lay, _ in sorted(layers.items(), key=lambda x: -x[1])]
 

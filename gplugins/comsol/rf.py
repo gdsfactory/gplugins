@@ -23,14 +23,15 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
-from shapely.geometry import Point as ShapelyPoint
-from shapely.geometry import Polygon
-
 from gplugins.comsol._util import (
     MESH_TAG,
     STUDY_TAG,
     _format_number,
     _require_no_study,
+)
+from gplugins.comsol.layout import (
+    _polygon_contains,
+    _polygon_representative_point,
 )
 
 if TYPE_CHECKING:
@@ -195,15 +196,14 @@ def _add_metal_faces(component: Any, layout: ComsolLayout) -> None:
     tags: list[str] = []
     faces: list[tuple[int, ...]] = []
     for index, polygon in enumerate(layout.polygons):
-        # representative_point is guaranteed inside the outline, holes included.
-        point = Polygon(polygon.outline, polygon.holes).representative_point()
+        point = _polygon_representative_point(polygon)
         tag = f"metal{index}"
         entities = _box_selection(
             component,
             tag,
             entitydim=2,
             condition="intersects",
-            spans=_point_box((point.x, point.y), _METAL_BOX_HALF_SIZE_UM),
+            spans=_point_box(point, _METAL_BOX_HALF_SIZE_UM),
         )
         if len(entities) != 1:
             raise ValueError(
@@ -309,7 +309,7 @@ def _check_cpw_cross_sections(
     layout: ComsolLayout, axis: int, feeds: tuple[ComsolFeedPort, ...], gap_um: float
 ) -> None:
     """Require a separate centre conductor and open gaps on both sides."""
-    metal = [Polygon(polygon.outline, polygon.holes) for polygon in layout.polygons]
+    metal = list(layout.polygons)
     inward = min(1.0, gap_um / 2.0)
     for index, feed in enumerate(feeds):
         axial = feed.center[axis] + (inward if index == 0 else -inward)
@@ -324,7 +324,7 @@ def _check_cpw_cross_sections(
             return {
                 index
                 for index, region in enumerate(metal)
-                if region.contains(ShapelyPoint(point))
+                if _polygon_contains(region, point)
             }
 
         centre = owners(0.0)
