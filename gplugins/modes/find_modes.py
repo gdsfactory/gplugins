@@ -11,9 +11,7 @@ output as um/lambda, e.g. 1.5um would correspond to the frequency
 
 """
 
-import json
 import pathlib
-import pickle
 from functools import partial
 
 import meep as mp
@@ -26,6 +24,7 @@ from gplugins.common.utils.disable_print import DisablePrint
 from gplugins.common.utils.get_sparameters_path import get_kwargs_hash
 from gplugins.modes.get_mode_solver_coupler import get_mode_solver_coupler
 from gplugins.modes.get_mode_solver_rib import get_mode_solver_rib
+from gplugins.modes.mode_cache import is_mode_cached, load_mode, save_mode
 from gplugins.modes.types import Mode, ModeData
 
 mpb.Verbosity(0)
@@ -147,23 +146,12 @@ def find_modes_waveguide(
     if cache_path:
         cache_path = pathlib.Path(cache_path)
         cache_path.mkdir(exist_ok=True, parents=True)
-        filepath = cache_path / f"{h}_{mode_number}.json"
 
-        if filepath.exists() and not overwrite:
+        if not overwrite and all(
+            is_mode_cached(cache_path, h, n) for n in range(nmodes)
+        ):
             for index, i in enumerate(range(mode_number, mode_number + nmodes)):
-                filepath_json = cache_path / f"{h}_{index}.json"
-                filepath_pickle = cache_path / f"{h}_{index}.pkl"
-                mode_data = pickle.loads(filepath_pickle.read_bytes())
-                d = json.loads(filepath_json.read_text())
-                mode = Mode(
-                    E=mode_data.E,
-                    H=mode_data.H,
-                    eps=mode_data.eps,
-                    y=mode_data.y,
-                    z=mode_data.z,
-                    **d,
-                )
-                modes[i] = mode
+                modes[i] = load_mode(cache_path, h, index)
             return modes
 
     # Output the x component of the Poynting vector for mode_number bands at omega
@@ -224,12 +212,7 @@ def find_modes_waveguide(
             z=z,
         )
         if cache_path:
-            filepath_json = cache_path / f"{h}_{index}.json"
-            filepath_pickle = cache_path / f"{h}_{index}.pkl"
-            filepath_json.write_text(
-                modes[i].model_dump_json(exclude={"E", "H", "eps", "y", "z"})
-            )
-            filepath_pickle.write_bytes(pickle.dumps(modes[i]))
+            save_mode(cache_path, h, index, modes[i])
 
     return modes
 
