@@ -47,12 +47,17 @@ def find_neff_vs_width(
         sz: simulation region height (um).
         resolution: resolution (pixels/um).
 
+    Returns:
+        DataFrame with the effective index of each mode in columns "1", "2", ...
+        and the waveguide width in column "width".
+
     """
     if filepath and not overwrite and pathlib.Path(filepath).exists():
         return pd.read_csv(filepath)
 
     width = np.linspace(width1, width2, steps)
-    neff = {mode_number: [] for mode_number in range(1, nmodes + 1)}
+    # string labels, as in the results read from a file
+    neff = {str(mode_number): [] for mode_number in range(1, nmodes + 1)}
     for core_width in tqdm(width):
         modes = find_modes_waveguide(
             wavelength=wavelength,
@@ -64,7 +69,7 @@ def find_neff_vs_width(
         )
         for mode_number in range(1, nmodes + 1):
             mode = modes[mode_number]
-            neff[mode_number].append(mode.neff)
+            neff[str(mode_number)].append(mode.neff)
 
     df = pd.DataFrame(neff)
     df["width"] = width
@@ -81,7 +86,7 @@ def plot_neff_vs_width(df: pd.DataFrame, **kwargs) -> None:
     width = df.width
     for mode_number, neff in df.items():
         if mode_number != "width":
-            plt.plot(width, neff, ".-", label=str(mode_number))
+            plt.plot(width, neff, ".-", label=mode_number)
 
     plt.legend(**kwargs)
     plt.xlabel("width (um)")

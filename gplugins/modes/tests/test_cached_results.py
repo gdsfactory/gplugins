@@ -68,12 +68,24 @@ def test_default_settings_return_the_bundled_results(
 def test_other_settings_run_the_solver(
     find_neff_vs_width, settings, solver_calls
 ) -> None:
-    df = find_neff_vs_width(steps=2, **settings)
-    assert len(df) == len(solver_calls) == 2
+    bundled = find_neff_vs_width()
+    assert not solver_calls
+    df = find_neff_vs_width(**settings)
+    assert len(df) == len(solver_calls) == 12
+    assert list(df) == list(bundled)
     if "width1" in settings:
         assert df.width[0] == settings["width1"]
     else:
         assert solver_calls[0].items() >= settings.items()
+
+
+def test_labels_do_not_depend_on_the_file(solver_calls, tmp_path) -> None:
+    filepath = tmp_path / "neff.csv"
+    computed = gm.find_neff_vs_width(steps=2, filepath=filepath)
+    read = gm.find_neff_vs_width(steps=2, filepath=filepath)
+    assert len(solver_calls) == 2
+    assert list(computed) == ["1", "2", "3", "4", "width"]
+    pd.testing.assert_frame_equal(computed, read)
 
 
 def test_other_settings_keep_the_bundled_results(solver_calls) -> None:
@@ -94,7 +106,7 @@ def test_bundled_results_match_the_solver(find_neff_vs_width) -> None:
     bundled = find_neff_vs_width().iloc[[0, -1]].reset_index(drop=True)
     df = find_neff_vs_width(steps=2, cache_path=None)
     np.testing.assert_allclose(df["width"], bundled["width"])
-    np.testing.assert_allclose(df[1], bundled["1"], atol=1e-3)
+    np.testing.assert_allclose(df["1"], bundled["1"], atol=1e-3)
 
 
 @pytest.mark.parametrize("sweep", [gm.find_neff_vs_width, gm.find_coupling_vs_gap])
