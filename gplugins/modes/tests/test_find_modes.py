@@ -13,8 +13,8 @@ def test_find_modes_waveguide() -> None:
     # neff1 = 2.3815558509779744
     # neff2 = 1.7749644180250004
 
-    neff1 = 2.3494603726390664
-    neff2 = 1.7030929743774146
+    neff1 = 2.330569711663759
+    neff2 = 1.7019323288056023
 
     assert np.isclose(m1.neff, neff1), m1.neff
     assert np.isclose(m2.neff, neff2), m2.neff

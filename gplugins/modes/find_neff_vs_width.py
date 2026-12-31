@@ -35,34 +35,41 @@ def find_neff_vs_width(
         wavelength: wavelength in um.
         parity: mp.ODD_Y mp.EVEN_X for TE, mp.EVEN_Y for TM.
         filepath: Optional filepath to store the results.
-        overwrite: overwrite file even if exists on disk.
-
+        overwrite: compute again, even if the file or the modes are cached on disk.
 
     Keyword Args:
         slab_thickness: thickness for the waveguide slab in um.
         core_material: core material refractive index.
         clad_material: clad material refractive index.
+        box_material: bottom cladding refractive index. Defaults to clad_material.
+        box_thickness: bottom cladding thickness (um). Defaults to the bottom of the cell.
         sy: simulation region width (um).
         sz: simulation region height (um).
         resolution: resolution (pixels/um).
+
+    Returns:
+        DataFrame with the effective index of each mode in columns "1", "2", ...
+        and the waveguide width in column "width".
 
     """
     if filepath and not overwrite and pathlib.Path(filepath).exists():
         return pd.read_csv(filepath)
 
     width = np.linspace(width1, width2, steps)
-    neff = {mode_number: [] for mode_number in range(1, nmodes + 1)}
+    # string labels, as in the results read from a file
+    neff = {str(mode_number): [] for mode_number in range(1, nmodes + 1)}
     for core_width in tqdm(width):
         modes = find_modes_waveguide(
             wavelength=wavelength,
             parity=parity,
             nmodes=nmodes,
             core_width=core_width,
+            overwrite=overwrite,
             **kwargs,
         )
         for mode_number in range(1, nmodes + 1):
             mode = modes[mode_number]
-            neff[mode_number].append(mode.neff)
+            neff[str(mode_number)].append(mode.neff)
 
     df = pd.DataFrame(neff)
     df["width"] = width
@@ -79,7 +86,7 @@ def plot_neff_vs_width(df: pd.DataFrame, **kwargs) -> None:
     width = df.width
     for mode_number, neff in df.items():
         if mode_number != "width":
-            plt.plot(width, neff, ".-", label=str(mode_number))
+            plt.plot(width, neff, ".-", label=mode_number)
 
     plt.legend(**kwargs)
     plt.xlabel("width (um)")

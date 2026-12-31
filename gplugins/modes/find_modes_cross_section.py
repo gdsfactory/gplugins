@@ -29,7 +29,7 @@ from gplugins.modes.get_mode_solver_cross_section import (
 )
 from gplugins.modes.types import Mode
 
-mpb.Verbosity(0)
+mpb.verbosity.mpb = 0
 
 
 def find_modes_cross_section(

@@ -28,7 +28,11 @@ from gplugins.modes.get_mode_solver_coupler import get_mode_solver_coupler
 from gplugins.modes.get_mode_solver_rib import get_mode_solver_rib
 from gplugins.modes.types import Mode, ModeData
 
-mpb.Verbosity(0)
+mpb.verbosity.mpb = 0
+
+# Part of the cache key. Raise it when the same settings give other modes than
+# before, for example after a change to the geometry of the mode solvers.
+CACHE_VERSION = 2
 
 
 def find_modes_waveguide(
@@ -61,6 +65,8 @@ def find_modes_waveguide(
         slab_thickness: thickness for the waveguide slab.
         core_material: core material refractive index.
         clad_material: clad material refractive index.
+        box_material: bottom cladding refractive index. Defaults to clad_material.
+        box_thickness: bottom cladding thickness (um). Defaults to the bottom of the cell.
         nslab: Optional slab material refractive index. Defaults to core_material.
         ymargin: margin in y.
         sz: simulation region thickness (um).
@@ -88,7 +94,7 @@ def find_modes_waveguide(
 
           __________________________
           |
-          |
+          |        clad_material
           |         width
           |     <---------->
           |      ___________   _ _ _
@@ -98,7 +104,7 @@ def find_modes_waveguide(
           |slab_thickness    nslab  |
           |_________________________|
           |
-          |        clad_material
+          |        box_material
           |__________________________
           <------------------------>
                         sy
@@ -109,7 +115,7 @@ def find_modes_waveguide(
 
           _____________________________________________________
           |
-          |
+          |                      clad_material
           |         widths[0]                 widths[1]
           |     <---------->     gaps[0]    <---------->
           |      ___________ <-------------> ___________      _
@@ -120,7 +126,7 @@ def find_modes_waveguide(
           |___________________________________________________|
           |
           |<--->                                         <--->
-          |ymargin               clad_material                   ymargin
+          |ymargin               box_material                    ymargin
           |____________________________________________________
           <--------------------------------------------------->
                                    sy
@@ -141,6 +147,7 @@ def find_modes_waveguide(
         wavelength=wavelength,
         parity=parity,
         single_waveguide=single_waveguide,
+        cache_version=CACHE_VERSION,
         **kwargs,
     )
 

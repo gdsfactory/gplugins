@@ -79,7 +79,7 @@ def find_coupling_vs_gap(
         wavelength: wavelength (um).
         parity: for symmetries.
         filepath: optional filepath to cache results on disk.
-        overwrite: overwrites results even if found on disk.
+        overwrite: compute again, even if the file or the modes are cached on disk.
 
     Keyword Args:
         core_width: core_width (um) for the symmetric case.
@@ -90,6 +90,8 @@ def find_coupling_vs_gap(
         slab_thickness: thickness for the waveguide slab
         core_material: core material refractive index
         clad_material: clad material refractive index
+        box_material: bottom cladding refractive index. Defaults to clad_material.
+        box_thickness: bottom cladding thickness (um). Defaults to the bottom of the cell.
         nslab: Optional slab material refractive index. Defaults to core_material.
         ymargin: margin in y.
         sz: simulation region thickness (um).
@@ -109,7 +111,7 @@ def find_coupling_vs_gap(
     lc = []
 
     for gap in tqdm(gaps):
-        modes = find_modes_coupler(gaps=(gap,), **kwargs)
+        modes = find_modes_coupler(gaps=(gap,), overwrite=overwrite, **kwargs)
         n1 = modes[1].neff
         n2 = modes[2].neff
         coupling = coupling_length(n1, n2)
