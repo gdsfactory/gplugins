@@ -7,7 +7,6 @@ from typing import Any
 
 import gdsfactory as gf
 import shapely
-from gdsfactory.technology import DerivedLayer, LogicalLayer
 from shapely.geometry import MultiPolygon, Polygon
 from shapely.ops import unary_union
 
