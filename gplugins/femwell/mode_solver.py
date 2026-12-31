@@ -201,19 +201,27 @@ if __name__ == "__main__":
     from meshwell.resolution import ConstantInField
 
     start = time.time()
-    filtered_layer_stack = LayerStack(
-        layers={
-            k: get_layer_stack().layers[k]
-            for k in (
-                "core",
-                "clad",
-                "slab90",
-                "box",
-            )
-        }
+    from gplugins.common.utils.layer_stack import (
+        replace_layer_level,
+        replace_layer_stack,
     )
 
-    filtered_layer_stack.layers["core"].thickness = 0.2
+    filtered_layer_stack = replace_layer_stack(
+        LayerStack(
+            layers={
+                k: get_layer_stack().layers[k]
+                for k in (
+                    "core",
+                    "clad",
+                    "slab90",
+                    "box",
+                )
+            }
+        ),
+        add={
+            "core": replace_layer_level(get_layer_stack().layers["core"], thickness=0.2)
+        },
+    )
 
     # New meshwell resolution format
     resolution_specs = {

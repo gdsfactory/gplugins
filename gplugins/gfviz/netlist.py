@@ -152,7 +152,7 @@ def get_ports(child, parent=None):
         if parent is None:
             return {}
         p = gf.get_component(parent)
-        c = [r.parent for r in p.references if r.parent.name.startswith(child)][0]
+        c = [inst.cell for inst in p.insts if inst.cell.name.startswith(child)][0]
 
     ports1 = sort_ports(c.ports)
 
@@ -214,7 +214,7 @@ def get_icon_poly(name):
     c = gf.get_component(name)
     layer_priority = {lay: i for i, lay in enumerate(most_common_layers())}
     polys = {}
-    for layer, p in c.get_polygons_points().items():
+    for layer, p in c.get_polygons_points(by="tuple").items():
         if layer not in polys:
             polys[layer] = []
         polys[layer].append(p)
@@ -354,41 +354,38 @@ def remove_instance_info(netlist):
 
 
 def check_cross_section(cross_section):
-    pdk = gf.get_active_pdk()
     if isinstance(cross_section, str):
-        if cross_section in pdk.cross_sections:
-            return cross_section
-        else:
-            raise ValueError(f"Invalid cross section: {cross_section}")
-    elif isinstance(cross_section, gf.CrossSection):
-        pass
-    elif isinstance(cross_section, dict):
-        cross_section = gf.CrossSection(**cross_section)
-    else:
-        raise ValueError(f"Invalid cross section: {cross_section}")
-
-    for k, v in pdk.cross_sections.items():
-        if callable(v):
-            v = v()
-        if tuple(cross_section.sections) == tuple(v.sections):
-            return k
-
+        try:
+            gf.get_cross_section(cross_section)
+        except Exception as exc:
+            raise ValueError(f"Invalid cross section: {cross_section}") from exc
+        return cross_section
+    if isinstance(cross_section, gf.CrossSection):
+        return cross_section.name or "strip"
+    if isinstance(cross_section, dict):
+        if "definition" in cross_section:
+            return cross_section["definition"].rsplit(".", 1)[-1]
+        try:
+            resolved = gf.get_cross_section(cross_section)
+        except Exception as exc:
+            raise ValueError(f"Invalid cross section: {cross_section}") from exc
+        return resolved.name or "strip"
     raise ValueError(f"Invalid cross section: {cross_section}")
 
 
 @lru_cache
 def most_common_layers():
-    pdk = gf.get_active_pdk()
     layers = {}
-    for cellfunc in list(pdk.cells.values()):
+    for name in gf.components.__all__:
+        cellfunc = getattr(gf.components, name, None)
+        if not callable(cellfunc):
+            continue
         try:
             cell = cellfunc()
         except Exception:
             continue
         for layer in cell.layers:
-            if layer not in layers:
-                layers[layer] = 0
-            layers[layer] += 1
+            layers[layer] = layers.get(layer, 0) + 1
     return [lay for lay, _ in sorted(layers.items(), key=lambda x: -x[1])]
 
 

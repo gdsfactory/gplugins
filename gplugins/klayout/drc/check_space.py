@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import klayout.db as pya
-from gdsfactory.component import Component
 from gdsfactory.typings import ComponentOrPath
+
+from gplugins.klayout.utils import component_or_path_to_layout
 
 
 def check_space(
@@ -47,12 +46,8 @@ def check_space(
         max_projection: upper limit of the projected length of one edge onto another.
 
     """
-    if isinstance(gdspath, str | Path):
-        gdspath = gf.import_gds(gdspath)
-
-    layout = gdspath.kcl
-    cell = gdspath.kdb_cell
-    region = pya.Region(cell.begin_shapes_rec(layout.layer(layer[0], layer[1])))
+    layout, cell = component_or_path_to_layout(gdspath)
+    region = pya.Region(cell.begin_shapes_rec(layout.layer(*layer)))
 
     valid_metrics = ["Square", "Euclidean"]
 
@@ -74,7 +69,8 @@ def check_space(
 
 if __name__ == "__main__":
     import gdsfactory as gf
-    from gdsfactory.generate import LAYER
+    from gdsfactory.component import Component
+    from gdsfactory.gpdk import LAYER
 
     space = 0.12
     min_space = 0.1

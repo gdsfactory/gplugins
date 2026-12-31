@@ -18,6 +18,10 @@ from meshwell.resolution import ConstantInField
 from gplugins.common.utils.get_component_with_net_layers import (
     get_component_with_net_layers,
 )
+from gplugins.common.utils.layer_stack import (
+    replace_layer_level,
+    replace_layer_stack,
+)
 from gplugins.elmer import run_capacitive_simulation_elmer
 from gplugins.elmer.get_capacitance import (
     _elmergrid,
@@ -183,8 +187,11 @@ def test_read_mesh_names_accepts_title_case_headers(tmp_path: Path) -> None:
 
 
 def test_split_mesh_terminals_maps_sanitized_base_layer() -> None:
-    stack = layer_stack.model_copy(deep=True)
-    stack.layers["substrate-Si"] = stack.layers.pop("substrate")
+    stack = replace_layer_stack(
+        layer_stack,
+        add={"substrate-Si": layer_stack.layers["substrate"]},
+        remove=["substrate"],
+    )
     groups = [
         _PhysicalGroup(3, 1, "substrate_Si", "substrate_Si"),
         _PhysicalGroup(3, 2, "metal_o1", "metal_o1"),
@@ -269,9 +276,15 @@ def test_missing_background_volume_is_rejected() -> None:
 
 
 def test_background_volume_uses_its_layer_material() -> None:
-    stack = layer_stack.model_copy(deep=True)
-    stack.layers["enclosure"] = stack.layers.pop("vacuum")
-    stack.layers["enclosure"].material = "air"
+    stack = replace_layer_stack(
+        layer_stack,
+        add={
+            "enclosure": replace_layer_level(
+                layer_stack.layers["vacuum"], material="air"
+            )
+        },
+        remove=["vacuum"],
+    )
     spec = {**material_spec, "air": {"relative_permittivity": 1}}
     del spec["vacuum"]
     groups = [
@@ -284,10 +297,16 @@ def test_background_volume_uses_its_layer_material() -> None:
 
 
 def test_ambiguous_layer_aliases_are_rejected() -> None:
-    stack = layer_stack.model_copy(deep=True)
-    stack.layers["substrate-Si"] = stack.layers.pop("substrate")
-    stack.layers["substrate_Si"] = stack.layers["substrate-Si"].model_copy(deep=True)
-    stack.layers["substrate_Si"].material = "other"
+    stack = replace_layer_stack(
+        layer_stack,
+        add={
+            "substrate-Si": layer_stack.layers["substrate"],
+            "substrate_Si": replace_layer_level(
+                layer_stack.layers["substrate"], material="other"
+            ),
+        },
+        remove=["substrate"],
+    )
     groups = [_PhysicalGroup(3, 1, "substrate_Si", "substrate_Si")]
     with pytest.raises(ValueError, match="Layer identifier collision"):
         _split_mesh_terminals(groups, [], stack, material_spec, None)
@@ -313,7 +332,7 @@ def test_connected_metal_polygons_form_one_terminal() -> None:
         name="o1", center=(0, 5), width=1, orientation=180, layer=LAYER.M1
     )
     merged = _merge_port_layer_polygons(component.dup(), ["o1"])
-    split_stack = layer_stack.model_copy(deep=True)
+    split_stack = replace_layer_stack(layer_stack)
     split = get_component_with_net_layers(merged, split_stack, ["o1"], delimiter="@")
     assert not split.get_polygons(layers=[LAYER.M1]).get(LAYER.M1)
     assert (
@@ -507,8 +526,8 @@ def test_duplicate_port_names_are_rejected(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(elmer_installed, reason="Expects ElmerGrid to be missing")
 def test_layer_stack_is_not_mutated(geometry: Component, tmp_path: Path) -> None:
-    stack = layer_stack.model_copy(deep=True)
-    layers_before = set(stack.layers)
+    stack = replace_layer_stack(layer_stack)
+    layers_before = set(stack.layers.keys())
     with pytest.raises(RuntimeError, match="ElmerGrid"):
         run_capacitive_simulation_elmer(
             geometry,
@@ -517,7 +536,7 @@ def test_layer_stack_is_not_mutated(geometry: Component, tmp_path: Path) -> None
             mesh_parameters=get_mesh_parameters(),
             simulation_folder=tmp_path,
         )
-    assert set(stack.layers) == layers_before
+    assert set(stack.layers.keys()) == layers_before
 
 
 @pytest.mark.skipif(not elmer_installed, reason="Elmer is not installed")
@@ -525,8 +544,14 @@ def test_layer_stack_is_not_mutated(geometry: Component, tmp_path: Path) -> None
 def test_elmer_capacitance_simulation_smoke(
     geometry: Component, tmp_path: Path, monkeypatch, relative_folder: bool
 ) -> None:
-    stack = layer_stack.model_copy(deep=True)
-    stack.layers["metal"].name = "other_name"
+    stack = replace_layer_stack(
+        layer_stack,
+        add={
+            "metal": replace_layer_level(
+                layer_stack.layers["metal"], name="other_name"
+            )
+        },
+    )
     if relative_folder:
         monkeypatch.chdir(tmp_path)
     simulation_folder = Path("relative_elmer_results") if relative_folder else tmp_path

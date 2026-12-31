@@ -1,5 +1,7 @@
+import tempfile
+from pathlib import Path
+
 import yaml
-from gdsfactory.config import GDSDIR_TEMP
 
 from gplugins import PATH
 from gplugins.spice.spice_to_yaml import spice_to_yaml
@@ -51,9 +53,10 @@ spice_netlist_interconnect = """
 
 
 def test_interconnect() -> None:
-    netlist_path = GDSDIR_TEMP / "test_interconnect.sp"
+    tmp_path = Path(tempfile.mkdtemp())
+    netlist_path = tmp_path / "test_interconnect.sp"
     netlist_path.write_text(spice_netlist_interconnect)
-    picyaml_path = GDSDIR_TEMP / "test_interconnect.sp"
+    picyaml_path = tmp_path / "test_interconnect.sp"
     mapping_path = PATH.module / "lumerical" / "mapping_ubcpdk.yml"
     spice_to_yaml(
         netlist_path=netlist_path,
@@ -68,9 +71,10 @@ def test_interconnect() -> None:
 
 
 if __name__ == "__main__":
-    netlist_path = GDSDIR_TEMP / "test_interconnect.sp"
+    tmp_path = Path(tempfile.mkdtemp())
+    netlist_path = tmp_path / "test_interconnect.sp"
     netlist_path.write_text(spice_netlist_interconnect)
-    picyaml_path = GDSDIR_TEMP / "test_interconnect.sp"
+    picyaml_path = tmp_path / "test_interconnect.sp"
     mapping_path = PATH.module / "lumerical" / "mapping_ubcpdk.yml"
     spice_to_yaml(
         netlist_path=netlist_path,

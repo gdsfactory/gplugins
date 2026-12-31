@@ -1,11 +1,11 @@
 import pytest
-from gdsfactory.samples.demo.lvs import pads_correct
 from vlsir.circuit_pb2 import (
     Package,
 )
 
 from gplugins.common.config import PATH
 from gplugins.klayout.get_netlist import get_netlist
+from gplugins.klayout.samples import pads_correct
 from gplugins.vlsir import export_netlist, kdb_vlsir
 
 
@@ -21,8 +21,7 @@ def pkg() -> Package:
 @pytest.mark.parametrize(
     "expected_module_name",
     [
-        "taper_gdsfactorypcomponentsptapersptaper_L10_W100_W10_L_e6a63921",
-        "pad_gdsfactorypcomponentsppadsppad_S100_100_LMTOP_BLNon_457de54c",
+        "pad_S100_100_LMTOP_PO0__fd0881f6",
         "pads_correct_Ppad_CSmetal3",
     ],
 )

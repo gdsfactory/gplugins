@@ -18,6 +18,10 @@ import gdsfactory as gf
 from gdsfactory.gpdk import LAYER_STACK
 from gdsfactory.technology import LayerStack
 
+from gplugins.common.utils.layer_stack import (
+    replace_layer_level,
+    replace_layer_stack,
+)
 from gplugins.emode import (
     EMode,
     get_emode_settings,
@@ -37,11 +41,12 @@ def layer_stack() -> LayerStack:
         "clad": {"thickness": 1.5, "zmin": 0.0, "mesh_order": 9},
         "box": {"thickness": 1.5, "zmin": -1.5, "mesh_order": 8},
     }
-    return LayerStack(
-        layers={
-            name: LAYER_STACK.layers[name].model_copy(update=update)
+    return replace_layer_stack(
+        LayerStack(layers={name: LAYER_STACK.layers[name] for name in updates}),
+        add={
+            name: replace_layer_level(LAYER_STACK.layers[name], **update)
             for name, update in updates.items()
-        }
+        },
     )
 
 
@@ -98,7 +103,7 @@ def test_get_emode_material_matches_case_insensitively() -> None:
 
 def test_shapes_one_per_layer_in_order(layer_stack: LayerStack) -> None:
     shapes = get_shapes_from_layer_stack("rib", layer_stack)
-    assert [shape["name"] for shape in shapes] == list(layer_stack.layers)
+    assert [shape["name"] for shape in shapes] == list(layer_stack.layers.keys())
 
 
 def test_shapes_mask_from_cross_section(layer_stack: LayerStack) -> None:
@@ -188,8 +193,8 @@ def test_empty_layer_stack_raises() -> None:
 
 
 def test_layer_without_material_raises(layer_stack: LayerStack) -> None:
-    layer_stack.layers["core"] = layer_stack.layers["core"].model_copy(
-        update={"material": None}
+    layer_stack.layers["core"] = replace_layer_level(
+        layer_stack.layers["core"], material=None
     )
     with pytest.raises(ValueError, match="core"):
         get_shapes_from_layer_stack("rib", layer_stack)
@@ -209,7 +214,7 @@ def test_build_waveguide_forwards_to_session(layer_stack: LayerStack) -> None:
     assert em.recorded_settings[0]["num_modes"] == 2
 
     shapes = {shape["name"]: shape for shape in em.recorded_shapes}
-    assert set(shapes) == set(layer_stack.layers)
+    assert set(shapes) == set(layer_stack.layers.keys())
     # Materials from the session are used to match gdsfactory material names.
     assert shapes["core"]["material"] == "Si"
 

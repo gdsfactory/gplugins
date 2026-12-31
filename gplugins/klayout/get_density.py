@@ -1,14 +1,16 @@
+import os
 from pathlib import Path
 
 import gdsfactory as gf
 import matplotlib.cm as cm
 import matplotlib.pyplot as plt
 import numpy as np
-from gdsfactory.config import get_number_of_cores
 from gdsfactory.typings import Layer
 from klayout.db import Box, Layout, Polygon, TileOutputReceiver, TilingProcessor
 
 from gplugins.typings import NDArrayF
+
+DEFAULT_THREADS = max(1, os.cpu_count() or 1)
 
 
 class DensityOutputReceiver(TileOutputReceiver):
@@ -47,7 +49,7 @@ def calculate_density(
     layer: tuple[int, int],
     cellname: str | None = None,
     tile_size: tuple[float, float] = (200, 200),
-    threads: int = get_number_of_cores(),
+    threads: int = DEFAULT_THREADS,
 ) -> list[tuple[float, float, float]]:
     """Calculates the density of a given layer in a GDS file and returns the density data.
 
@@ -110,7 +112,7 @@ def get_layer_polygons(
     # Load the layout and initialize an empty list to hold polygon coordinates
     component = gf.import_gds(gdspath=gdspath, cellname=cellname)
     component_layer = component.extract(layers=[layer])
-    return component_layer.get_polygons()
+    return component_layer.get_polygons(by="tuple")
 
 
 def get_gds_bbox(
@@ -302,7 +304,7 @@ def plot_density_heatmap(
     layer: Layer,
     cellname: str | None = None,
     tile_size: tuple = (200, 200),
-    threads: int = get_number_of_cores(),
+    threads: int = DEFAULT_THREADS,
     cmap=cm.Reds,
     title: str | None = None,
     visualize_with_full_gds: bool = True,

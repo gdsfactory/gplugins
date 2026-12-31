@@ -15,6 +15,10 @@ from gdsfactory.technology import DerivedLayer, LayerStack, LogicalLayer
 from gdsfactory.typings import LayerSpecs, Float3
 
 from gplugins.common.base_models.component import move_polar_rad_copy
+from gplugins.common.utils.layer_stack import (
+    component_with_derived_layers,
+    resolve_layer_tuple,
+)
 from gplugins.gmeep.get_material import get_material
 from gplugins.gmeep.get_meep_geometry import (
     get_meep_geometry_from_component,
@@ -178,7 +182,9 @@ def get_simulation(
         f"component needs to be a gf.Component, got Type {type(component)}"
     )
 
-    component_extended = gf.c.extend_ports(component=component, length=extend_ports_length)
+    component_extended = gf.components.extend_ports(
+        component, length=extend_ports_length
+    )
     component_extended = component_extended.copy()
     component_extended.flatten()
 
@@ -193,11 +199,11 @@ def get_simulation(
     # reused here for sizing. This is not a redundant second boolean
     # computation avoidable without a larger refactor of both call sites to
     # share one result - noted, not fixed, to keep this PR to one change.
-    component_with_derived_layers = layer_stack.get_component_with_derived_layers(
-        component
+    component_with_derived_layers_component = component_with_derived_layers(
+        component, layer_stack
     )
 
-    def _layer_index(level) -> int | None:
+    def _layer_index(level) -> tuple[int, int] | None:
         """Resolves a LayerStack LayerLevel to the canonical PDK layer index
         its geometry actually appears under on a component processed by
         get_component_with_derived_layers() - matches
@@ -209,16 +215,10 @@ def get_simulation(
         skipped, same as get_meep_geometry_from_component's own behaviour
         for such a level).
         """
-        layer = level.layer
-        if isinstance(layer, LogicalLayer):
-            layer_tuple = gf.get_layer_tuple(layer.layer)
-        elif isinstance(layer, DerivedLayer):
-            if level.derived_layer is None:
-                return None
-            layer_tuple = gf.get_layer_tuple(level.derived_layer.layer)
-        else:
-            layer_tuple = layer
-        return int(gf.get_layer(layer_tuple))
+        try:
+            return tuple(resolve_layer_tuple(level))
+        except (KeyError, TypeError, ValueError):
+            return None
 
     thickness_by_index = {
         index: level.thickness
@@ -226,7 +226,7 @@ def get_simulation(
         if (index := _layer_index(level)) is not None
     }
     component_layer_indices = {
-        gf.get_layer(layer) for layer in component_with_derived_layers.layers
+        tuple(layer) for layer in component_with_derived_layers_component.layers
     }
 
     layers_thickness = [

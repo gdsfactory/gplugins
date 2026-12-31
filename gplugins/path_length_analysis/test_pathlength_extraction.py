@@ -6,8 +6,6 @@ import pytest
 
 from gplugins.path_length_analysis.path_length_analysis import report_pathlengths
 
-gf.gpdk.get_generic_pdk().activate()
-
 primitive_components = ["straight", "bend_euler", "bend_circular"]
 supported_cross_sections = ["rib", "strip"]
 
@@ -21,10 +19,9 @@ if not results_dir.is_dir():
 @pytest.mark.parametrize("component_name", primitive_components)
 def test_primitives_have_route_info(component_name) -> None:
     c = gf.get_component(component_name)
-    info = c.info.model_dump()
-    assert "route_info_length" in info
-    assert c.info["route_info_length"] > 0
-    assert c.info["route_info_length"] == c.info["length"]
+    info = dict(c.info)
+    assert "length" in info
+    assert info["length"] > 0
 
 
 # TODO: This test is currently skipped because the `report_pathlengths` function

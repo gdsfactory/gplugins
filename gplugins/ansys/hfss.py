@@ -294,10 +294,13 @@ class HFSS(AEDTBase):
         """
         if lateral_margin < 0:
             raise ValueError(f"lateral_margin must be >= 0, got {lateral_margin}")
-        bounds = component.bbox()
-        x_min, y_min = bounds.p1.x - lateral_margin, bounds.p1.y - lateral_margin
-        dx = bounds.p2.x + lateral_margin - x_min
-        dy = bounds.p2.y + lateral_margin - y_min
+        (x_min, y_min), (x_max, y_max) = component.bbox
+        x_min -= lateral_margin
+        y_min -= lateral_margin
+        x_max += lateral_margin
+        y_max += lateral_margin
+        dx = x_max - x_min
+        dy = y_max - y_min
 
         region = self.modeler.create_box(
             origin=[x_min, y_min, -substrate_thickness],

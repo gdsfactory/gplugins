@@ -8,6 +8,7 @@ import gdsfactory as gf
 import jax.numpy as jnp
 import numpy as np
 import sax
+from gdsfactory.get_netlist import SmartNamer, function_namer
 
 
 @gf.cell
@@ -58,7 +59,13 @@ def module(S: sax.SDict) -> sax.SDict:
 
 def test_mzi_lattice(data_regression: Any, check: bool = True) -> None:
     c = mzis()
-    netlist = c.get_netlist(recursive=True)
+    netlist = c.get_netlist(
+        recursive=True,
+        instance_namer=SmartNamer(function_namer),
+        component_namer=function_namer,
+        netlist_namer=function_namer,
+        serialization_max_digits=3,
+    )
     circuit, _ = sax.circuit(netlist=sax.netlist(netlist), models=models)
     wl = np.linspace(1.5, 1.6, 3)
     S = circuit(wl=wl)
@@ -70,8 +77,15 @@ def test_mzi_lattice(data_regression: Any, check: bool = True) -> None:
 
 if __name__ == "__main__":
     c = mzis()
-    # netlist = c.get_netlist()
-    netlist = sax.netlist(c.get_netlist(recursive=True))
+    netlist = sax.netlist(
+        c.get_netlist(
+            recursive=True,
+            instance_namer=SmartNamer(function_namer),
+            component_namer=function_namer,
+            netlist_namer=function_namer,
+            serialization_max_digits=3,
+        )
+    )
     circuit, _ = sax.circuit(netlist=netlist, models=models)
     c.show()
     wl = np.linspace(1.5, 1.6, 3)

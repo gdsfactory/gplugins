@@ -3,6 +3,7 @@ from __future__ import annotations
 import pathlib
 import time
 from collections.abc import Awaitable
+from typing import Any
 
 import gdsfactory as gf
 import matplotlib as mpl
@@ -13,12 +14,7 @@ import yaml
 from gdsfactory import logger
 from gdsfactory.component import Component
 from gdsfactory.serialization import clean_value_json
-from gdsfactory.typings import (
-    Any,
-    ComponentSpec,
-    PathType,
-    Sparameters,
-)
+from gdsfactory.typings import ComponentSpec, PathType, Sparameters
 
 from gplugins.common.utils.get_sparameters_path import (
     get_sparameters_path_tidy3d as get_sparameters_path,

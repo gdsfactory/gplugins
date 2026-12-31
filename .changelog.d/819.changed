@@ -1,0 +1,1 @@
+Require gdsfactory 10 and port the plugins, notebooks and tests to its API. This needs Python 3.12 or newer.

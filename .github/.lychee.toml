@@ -17,11 +17,13 @@ exclude = [
   "https://join.slack.com/.*",
   "https://drive.google.com/.*",
   # Rate-limited or returns 403/5xx transiently
+  "https://web.archive.org/.*",
   "https://www.ioffe.ru/.*",
   "http://www.ioffe.ru/.*",
   "https://link.aps.org/.*",
   "https://www.elmerfem.org/.*",
   "https://www.lumerical.com/.*",
+  "https://docs.simulation.cloud/.*",
   "https://support.lumerical.com/.*",
   "https://optics.ansys.com/.*",
   # IEEE blocks automated crawlers with 418

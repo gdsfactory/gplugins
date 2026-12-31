@@ -2,11 +2,11 @@ from pathlib import Path
 
 import klayout.db as kdb
 import pytest
-from gdsfactory.samples.demo.lvs import pads_correct
 
 from gplugins.klayout.get_netlist import get_l2n, get_netlist
 from gplugins.klayout.netlist_spice_reader import NoCommentReader
 from gplugins.klayout.plot_nets import plot_nets
+from gplugins.klayout.samples import pads_correct
 
 
 @pytest.fixture(scope="session")

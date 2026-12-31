@@ -285,11 +285,29 @@ if __name__ == "__main__":
     yp = (test_component.ymax + test_component.ymin) / 2 + test_component.ysize / 2
     ym = (test_component.ymax + test_component.ymin) / 2 - test_component.ysize / 2
 
-    WAFER_STACK.layers["substrate"].material = "Silicon"
-    WAFER_STACK.layers["substrate"].thickness = 1
-    WAFER_STACK.layers["substrate"].zmin = WAFER_STACK.layers["box"].zmin - 1
-    WAFER_STACK.layers["box"].material = "Oxide"
-    WAFER_STACK.layers["core"].material = "Silicon"
+    from gplugins.common.utils.layer_stack import (
+        replace_layer_level,
+        replace_layer_stack,
+    )
+
+    box_zmin = WAFER_STACK.layers["box"].zmin
+    WAFER_STACK = replace_layer_stack(
+        WAFER_STACK,
+        add={
+            "substrate": replace_layer_level(
+                WAFER_STACK.layers["substrate"],
+                material="Silicon",
+                thickness=1,
+                zmin=box_zmin - 1,
+            ),
+            "box": replace_layer_level(
+                WAFER_STACK.layers["box"], material="Oxide"
+            ),
+            "core": replace_layer_level(
+                WAFER_STACK.layers["core"], material="Silicon"
+            ),
+        },
+    )
 
     #  initialize_sde(component=c,
     #                 waferstack=WAFER_STACK,

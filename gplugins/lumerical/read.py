@@ -10,6 +10,8 @@ from gdsfactory.component import Component
 from gdsfactory.gpdk import LAYER_STACK
 from gdsfactory.technology import LayerStack
 
+from gplugins.common.config import PATH
+
 from gplugins.common.utils.get_sparameters_path import (
     get_sparameters_path_lumerical as get_sparameters_path,
 )
@@ -90,7 +92,7 @@ def read_sparameters_lumerical(
     layer_stack: LayerStack = LAYER_STACK,
     filepath: str | None = None,
     numports: int | None = None,
-    dirpath: Path = gf.PATH.sparameters,
+    dirpath: Path = PATH.sparameters,
     **kwargs,
 ) -> tuple[list[str], np.array, np.ndarray]:
     r"""Returns Sparameters from Lumerical interconnect .DAT file.

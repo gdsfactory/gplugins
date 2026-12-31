@@ -1,0 +1,41 @@
+name: Prepare Palace
+description: Build or restore a portable Palace image and expose its launcher
+runs:
+  using: composite
+  steps:
+    - name: Prepare Palace definition
+      shell: bash
+      run: |
+        curl -fsSL --retry 3 https://raw.githubusercontent.com/awslabs/palace/v0.16.0/singularity/singularity.def -o singularity.def
+        echo '75356c818375bdd3189686657f5fadd525f1d3c740429b3e4b05481c230b7cae  singularity.def' | sha256sum -c -
+        # Cached images move between runners with different CPU features.
+        sed -i 's/export MARCH="native"/export MARCH="x86-64-v2"/' singularity.def
+        sed -i 's|git clone https://github.com/awslabs/palace.git|git clone --branch v0.16.0 --depth 1 https://github.com/awslabs/palace.git|' singularity.def
+        sed -i '/^%post -c \/bin\/bash$/a\    set -e' singularity.def
+        grep -q 'MARCH="x86-64-v2"' singularity.def
+        grep -q '^    set -e$' singularity.def
+        grep -q -- '--branch v0.16.0' singularity.def
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: restore
+      with:
+        path: palace.sif
+        key: palace-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('singularity.def') }}
+    - name: Build Palace
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: timeout 3600 sudo env "PATH=$PATH" "$(command -v apptainer)" build palace.sif singularity.def
+    - name: Verify Palace
+      shell: bash
+      run: |
+        cat > "$RUNNER_TEMP/palace" <<SCRIPT
+        #!/bin/bash
+        exec "$(command -v apptainer)" run "$GITHUB_WORKSPACE/palace.sif" "\$@"
+        SCRIPT
+        chmod +x "$RUNNER_TEMP/palace"
+        "$RUNNER_TEMP/palace" --version
+        sudo install -m 755 "$RUNNER_TEMP/palace" /usr/local/bin/palace
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: steps.restore.outputs.cache-hit != 'true'
+      with:
+        path: palace.sif
+        key: ${{ steps.restore.outputs.cache-primary-key }}

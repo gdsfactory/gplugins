@@ -15,6 +15,9 @@ notebooks/temporary
 notebooks/*.py
 
 
+# gdsfactory 10 cell store
+.gdsf/
+
 # C extensions
 *.npz
 *.xdmf

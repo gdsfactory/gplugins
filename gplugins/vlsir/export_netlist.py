@@ -188,9 +188,8 @@ def export_netlist(pkg: Package, fmt: str = "spice", dest: Any = None) -> str:
 
 
 if __name__ == "__main__":
-    from gdsfactory.samples.demo.lvs import pads_correct
-
     from gplugins.klayout.get_netlist import get_netlist
+    from gplugins.klayout.samples import pads_correct
 
     format_to_suffix = {
         "spice": ".sp",

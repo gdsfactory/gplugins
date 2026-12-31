@@ -4,10 +4,14 @@ import gdsfactory as gf
 import meep as mp
 import numpy as np
 
-from gdsfactory.pdk import get_layer_stack, get_layer
-from gdsfactory.technology import DerivedLayer, LayerStack, LogicalLayer
+from gdsfactory.pdk import get_layer_stack
+from gdsfactory.technology import LayerStack
 from gdsfactory.typings import ComponentSpec, CrossSectionSpec, LayerSpecs
 
+from gplugins.common.utils.layer_stack import (
+    component_with_derived_layers,
+    resolve_layer_tuple,
+)
 from gplugins.gmeep.get_material import get_material
 
 
@@ -33,35 +37,29 @@ def get_meep_geometry_from_component(
     """
     component = gf.get_component(component=component, **kwargs)
     layer_stack = layer_stack or get_layer_stack()
-    component_with_booleans = layer_stack.get_component_with_derived_layers(component)
-    polygons_per_layer = component_with_booleans.get_polygons_points(merge=True)
+    component_with_booleans = component_with_derived_layers(component, layer_stack)
+    polygons_per_layer = component_with_booleans.get_polygons_points(
+        merge=True, by="tuple"
+    )
 
     geometry = []
-    if exclude_layers is None:
-        exclude_layers = []
-    else:
-        exclude_layers = [get_layer(l) for l in exclude_layers]
+    exclude_layer_tuples = (
+        {tuple(gf.get_layer(layer_spec)) for layer_spec in exclude_layers}
+        if exclude_layers is not None
+        else set()
+    )
 
     # TODO: currently ignores width_to_z, z_to_bias, bias, mesh_order of level
     for level in layer_stack.layers.values():
-        layer = level.layer
-
-        if isinstance(layer, LogicalLayer):
-            layer_tuple = gf.get_layer_tuple(layer.layer)
-        elif isinstance(layer, DerivedLayer):
-            layer_tuple = gf.get_layer_tuple(level.derived_layer.layer)
-        elif isinstance(layer, tuple):
-            # Handle plain tuple layers directly
-            layer_tuple = layer
-        else:
-            raise ValueError(f"Layer {layer!r} is not a DerivedLayer, LogicalLayer, or tuple")
-        layer_index = int(get_layer(layer_tuple))
-
-        if layer_index in exclude_layers or layer_index not in polygons_per_layer:
+        try:
+            layer_tuple = resolve_layer_tuple(level)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if layer_tuple in exclude_layer_tuples or layer_tuple not in polygons_per_layer:
             continue
 
         sw_angle = np.pi * level.sidewall_angle / 180
-        for polygon in polygons_per_layer[layer_index]:
+        for polygon in polygons_per_layer[layer_tuple]:
             vertices = [mp.Vector3(p[0], p[1], level.zmin) for p in polygon]
             material_name = level.material
 
@@ -93,23 +91,28 @@ def get_meep_geometry_from_cross_section(
     **kwargs,
 ) -> list[mp.GeometricObject]:
     x = gf.get_cross_section(cross_section=cross_section, **kwargs)
-
-    x_sections = [
-        gf.Section(offset=x.offset, layer=x.layer, width=x.width),
-        *x.sections,
-    ]
+    x_sections = x.get_sections()
 
     layer_stack = layer_stack or get_layer_stack()
 
-    layer_to_thickness = layer_stack.get_layer_to_thickness()
-    layer_to_material = layer_stack.get_layer_to_material()
-    layer_to_zmin = layer_stack.get_layer_to_zmin()
-    layer_to_sidewall_angle = layer_stack.get_layer_to_sidewall_angle()
+    layer_to_thickness = {}
+    layer_to_material = {}
+    layer_to_zmin = {}
+    layer_to_sidewall_angle = {}
+    for level in layer_stack.layers.values():
+        try:
+            layer_tuple = resolve_layer_tuple(level)
+        except (KeyError, TypeError, ValueError):
+            continue
+        layer_to_thickness[layer_tuple] = level.thickness
+        layer_to_material[layer_tuple] = level.material
+        layer_to_zmin[layer_tuple] = level.zmin
+        layer_to_sidewall_angle[layer_tuple] = level.sidewall_angle
 
     geometry = []
     for section in x_sections:
         print(f"section: {section}")
-        layer = gf.get_layer(section.layer)
+        layer = tuple(gf.get_layer(section.layer))
 
         if layer in layer_to_thickness and layer in layer_to_material:
             height = layer_to_thickness[layer]

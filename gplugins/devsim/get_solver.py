@@ -422,7 +422,7 @@ if __name__ == "__main__":
     )
 
     # We will restrict the physical mesh to a subset of layers:
-    layermap = gf.tech.LayerMap()
+    from gdsfactory.gpdk import LAYER as layermap
     physical_layer_stack = LayerStack(
         layers={
             k: get_layer_stack().layers[k]
@@ -447,13 +447,13 @@ if __name__ == "__main__":
     NPP_location = waveguide.extract(layermap.NPP)
     PPP_location = waveguide.extract(layermap.PPP)
     waveguide.add_ref(
-        gf.geometry.boolean(
-            via_contact_locations, NPP_location, operation="AND", layer=anode_layer
+        gf.boolean(
+            via_contact_locations, NPP_location, operation="and", layer=anode_layer
         )
     )
     waveguide.add_ref(
-        gf.geometry.boolean(
-            via_contact_locations, PPP_location, operation="AND", layer=cathode_layer
+        gf.boolean(
+            via_contact_locations, PPP_location, operation="and", layer=cathode_layer
         )
     )
     contact_info = {

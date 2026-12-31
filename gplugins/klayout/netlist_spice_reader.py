@@ -2,11 +2,10 @@ import hashlib
 import re
 from abc import ABC, abstractmethod
 from collections.abc import MutableMapping, Sequence
-from typing import Any
+from typing import Any, override
 
 import gdsfactory as gf
 import klayout.db as kdb
-from typing_extensions import override
 
 
 class NetlistSpiceReaderDelegateWithStrings(kdb.NetlistSpiceReaderDelegate, ABC):

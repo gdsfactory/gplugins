@@ -3,9 +3,7 @@ import numpy as np
 from gdsfactory.pdk import get_layer_stack
 from gdsfactory.technology import LayerStack
 
-gf.gpdk.get_generic_pdk().activate()
-
-from gplugins.meow import MEOW  # noqa: E402
+from gplugins.meow import MEOW
 
 
 def test_meow_defaults() -> None:

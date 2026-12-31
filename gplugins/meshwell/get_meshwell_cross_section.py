@@ -5,13 +5,12 @@ from meshwell.polysurface import PolySurface
 from typing import List, Dict
 from shapely.geometry import Polygon, MultiPolygon, LineString, Point
 import math
-import kfactory as kf
 from gdsfactory.add_padding import add_padding_container, add_padding
 from functools import partial
 from gdsfactory.gpdk.layer_map import LAYER
 from typing import Literal
 import numpy as np
-from gplugins.common.utils.geometry import region_to_shapely_polygons
+from gplugins.common.utils.geometry import layer_to_shapely_polygons
 
 
 def get_u_bounds_polygons(
@@ -82,18 +81,10 @@ def get_meshwell_cross_section(
     # Iterate through each layer in the stack
     for layer_name, layer_level in layer_stack.layers.items():
 
-        # Get shapes for this layer from the component
-        region = layer_level.layer.get_shapes(component)
-
-        # Skip if no shapes found
-        if region.is_empty():
-            continue
-
-        # Convert kfactory Region to Shapely polygons
-        shapely_polygons = region_to_shapely_polygons(region)
-
-        # Skip if no valid polygons
-        if not shapely_polygons:
+        shapely_polygons = layer_to_shapely_polygons(
+            component, layer_level, round_tol=12, simplify_tol=0
+        )
+        if shapely_polygons.is_empty:
             continue
 
         # Find intersections between polygons and the cross-section line

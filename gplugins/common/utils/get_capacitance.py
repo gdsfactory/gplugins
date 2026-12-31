@@ -8,6 +8,7 @@ from gdsfactory.technology import LayerStack
 from gdsfactory.typings import ComponentSpec
 
 from gplugins.common.base_models.simulation import ElectrostaticResults
+from gplugins.common.config import PATH
 from gplugins.elmer.get_capacitance import run_capacitive_simulation_elmer
 from gplugins.palace.get_capacitance import (
     run_capacitive_simulation_palace,
@@ -15,7 +16,7 @@ from gplugins.palace.get_capacitance import (
 
 
 def get_capacitance_path() -> Path:
-    return gf.config.PATH.capacitance
+    return PATH.capacitance
 
 
 def get_capacitance(
@@ -54,11 +55,9 @@ def get_capacitance(
     simulation_folder = Path(simulation_folder or get_capacitance_path())
     component = gf.get_component(component)
 
-    simulation_folder = (
-        simulation_folder / component.function_name
-        if hasattr(component, "function_name")
-        else simulation_folder
-    )
+    function_name = getattr(component, "function_name", None)
+    if function_name:
+        simulation_folder = simulation_folder / function_name
     simulation_folder.mkdir(exist_ok=True, parents=True)
 
     match simulator:

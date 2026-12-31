@@ -1,12 +1,13 @@
 """Tests for the Ansys AEDT wrappers, against PyAEDT stand-ins."""
 
+import logging
 from collections.abc import Generator, Sequence
 from pathlib import Path
 
 import gdsfactory as gf
 import polars as pl
 import pytest
-from gdsfactory.gpdk import PDK
+from gdsfactory.gpdk import LAYER_STACK
 from gdsfactory.technology import LayerLevel, LayerStack
 from numpy.testing import assert_allclose
 
@@ -47,8 +48,6 @@ from gplugins.ansys.tests._mocks import (
     MockSParameterSolution,
     MockStubbornObject,
 )
-
-PDK.activate()
 
 METAL = (1, 0)
 AIRBRIDGE = (10, 0)
@@ -232,7 +231,7 @@ def test_add_materials_to_aedt_adds_only_missing_materials():
 
 def test_default_material_properties_cover_the_generic_pdk():
     """Every material in the generic PDK's stack has a default entry."""
-    stack = gf.get_active_pdk().layer_stack
+    stack = LAYER_STACK
     materials = {level.material for level in stack.layers.values()}
 
     assert materials <= set(DEFAULT_MATERIAL_PROPERTIES)
@@ -299,20 +298,16 @@ def test_detach_desktop_logging_drops_the_desktop_reference():
     assert app.logger._desktop_class is None
 
 
-def test_detach_desktop_logging_tolerates_a_renamed_attribute():
+def test_detach_desktop_logging_tolerates_a_renamed_attribute(caplog):
     """A PyAEDT that renamed the attribute must not get a dead one instead."""
     app = MockApp(non_graphical=True)
     app.logger = MockLogger()
 
-    messages = []
-    handler_id = logger.add(messages.append, level="WARNING")
-    try:
+    with caplog.at_level(logging.WARNING, logger=logger.name):
         detach_desktop_logging(app)
-    finally:
-        logger.remove(handler_id)
 
     assert not hasattr(app.logger, "_desktop_class")
-    assert any("_desktop_class" in str(message) for message in messages)
+    assert any("_desktop_class" in record.getMessage() for record in caplog.records)
 
 
 @pytest.mark.parametrize("keep_file", [True, False])
@@ -324,20 +319,13 @@ def test_export_component_to_gds_temp_writes_no_context_info(
     gds_path = tmp_path / "component.gds" if keep_file else None
 
     with export_component_to_gds_temp(component, gds_path) as path:
-        layout = gf.kdb.Layout()
-        layout.read(str(path))
-        context_info = [info.name for info in layout.each_meta_info()]
-
-    assert not any(name.startswith("kfactory:") for name in context_info)
+        assert b"kfactory:" not in Path(path).read_bytes()
 
     # The flag is what leaves the info out: the same component written by hand
     # carries it.
     with_context_info = tmp_path / "with_context_info.gds"
     component.write_gds(str(with_context_info), with_metadata=True)
-    layout = gf.kdb.Layout()
-    layout.read(str(with_context_info))
-
-    assert any(info.name.startswith("kfactory:") for info in layout.each_meta_info())
+    assert b"kfactory:" in with_context_info.read_bytes()
 
 
 def test_get_eigenmode_results_reads_real_values():
@@ -513,11 +501,17 @@ def test_q2d_create_2d_cpw_rejects_bad_input(stack: LayerStack, kwargs, match):
 def warnings() -> Generator[list[str], None, None]:
     """Collect the plugin's warning messages."""
     messages: list[str] = []
-    handler_id = logger.add(messages.append, level="WARNING")
+
+    class _Handler(logging.Handler):
+        def emit(self, record):
+            messages.append(record.getMessage())
+
+    handler = _Handler()
+    logger.addHandler(handler)
     try:
         yield messages
     finally:
-        logger.remove(handler_id)
+        logger.removeHandler(handler)
 
 
 def _ports(*specs: tuple[str, tuple[float, float], float]) -> list:
@@ -697,8 +691,9 @@ def test_layer_stack_to_gds_mapping_warns_on_an_unresolvable_level(
 ):
     """A level without a GDS layer number is reported, not silently dropped."""
     level = _level(METAL, 0.0, 0.2, "Nb")
-    stack = LayerStack(layers={"M1": level, "Mystery": _level(METAL, 1.0, 0.2, "Nb")})
-    stack.layers["Mystery"].layer = None
+    stack = LayerStack(
+        layers={"M1": level, "Mystery": _level("NOT_A_LAYER", 1.0, 0.2, "Nb")}
+    )
 
     mapping = layer_stack_to_gds_mapping(stack)
 

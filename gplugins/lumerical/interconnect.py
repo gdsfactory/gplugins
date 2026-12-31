@@ -12,7 +12,8 @@ from collections import OrderedDict
 
 import numpy as np
 from gdsfactory import Component
-from gdsfactory.config import PATH
+
+from gplugins.common.config import PATH
 
 c = 2.9979e8
 pi = np.pi
@@ -80,8 +81,17 @@ def add_interconnect_element(
     return session.addelement(model, properties=props)
 
 
+def _placement_value(placement, key: str, default: float = 0.0):
+    if isinstance(placement, dict):
+        return placement.get(key, default)
+    return getattr(placement, key, default)
+
+
 def get_interconnect_settings(instance):
-    info = instance.info.copy()
+    if isinstance(instance, dict):
+        info = dict(instance.get("info") or {})
+    else:
+        info = instance.info.copy()
     if "interconnect" not in info.keys():
         return {}
     settings = info["interconnect"]
@@ -162,24 +172,44 @@ def send_to_interconnect(
     netlist = c.get_netlist()
 
     instances = netlist["instances"]
-    connections = netlist["connections"]
-    placements = placements or netlist["placements"]
-    ports = netlist["ports"]
+    instance_infos = {
+        inst.name: dict(getattr(inst.cell, "info", None) or {}) for inst in c.insts
+    }
+    for name, instance in instances.items():
+        if isinstance(instance, dict) and "info" not in instance:
+            instance["info"] = instance_infos.get(name, {})
+    connections = netlist.get("connections")
+    if connections is None:
+        connections = {}
+        for net in netlist.get("nets") or ():
+            if isinstance(net, dict):
+                p1, p2 = net.get("p1"), net.get("p2")
+                if p1 is not None and p2 is not None:
+                    connections[p2] = p1
+            elif isinstance(net, tuple | list) and len(net) == 2:
+                connections[net[1]] = net[0]
+    placements = placements or netlist.get("placements", {})
+    ports = netlist.get("ports", {})
 
+    instances_by_name = {inst.name: inst for inst in c.insts}
     relay_count = 1
     excluded = []
     for instance in instances:
         if exclude_electrical:
             # Exclude if purely electrical
             with contextlib.suppress(Exception):
-                port_types = instances[instance].full["cross_section"].port_types
+                cell = instances_by_name[instance].cell
+                port_types = {
+                    port.port_type for port in cell.ports if port.port_type is not None
+                }
                 if ("electrical" in port_types) and ("optical" not in port_types):
                     excluded.append(instance)
                     continue
 
+        placement = placements[instance]
         loc = (
-            component_distance_scaling_x * placements[instance].x,
-            component_distance_scaling_y * placements[instance].y,
+            component_distance_scaling_x * _placement_value(placement, "x"),
+            component_distance_scaling_y * _placement_value(placement, "y"),
         )
 
         sim_props = get_interconnect_settings(instances[instance])
@@ -195,7 +225,7 @@ def send_to_interconnect(
             session=session,
             label=instance,
             loc=loc,
-            rotation=float(placements[instance].rotation),
+            rotation=float(_placement_value(placement, "rotation")),
             model=model,
             simulation_props=sim_props,
         )

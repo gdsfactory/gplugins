@@ -23,7 +23,8 @@ from bokeh.models import (
 )
 from bokeh.palettes import Category10, Spectral4
 from bokeh.plotting import figure, from_networkx
-from gdsfactory.component import Component, ComponentReference
+from gdsfactory import Instance
+from gdsfactory.component import Component
 from gdsfactory.get_netlist import get_netlist, get_netlist_recursive
 
 DEFAULT_CS_COLORS = {
@@ -203,7 +204,7 @@ def _get_subinst_node_name(node_name, inst_name) -> str:
 
 
 def idealized_mxn_connectivity(
-    inst_name: str, ref: ComponentReference, g: nx.Graph
+    inst_name: str, ref: Instance, g: nx.Graph
 ) -> None:
     """Connects all input ports to all output ports of m x n components, with idealized routes.
 
@@ -254,7 +255,7 @@ def _get_edge_based_route_attr_graph(
     for inst_name in netlist["instances"]:
         ref = component.insts[inst_name]
         inst_refs[inst_name] = ref
-        info = ref.cell.info.model_dump()
+        info = dict(ref.cell.info)
         if "route_info_length" in info:
             inst_route_attrs[inst_name] = {}
             for key, value in info.items():

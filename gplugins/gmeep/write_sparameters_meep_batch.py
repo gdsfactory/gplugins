@@ -14,11 +14,11 @@ import gdsfactory as gf
 import numpy as np
 from gdsfactory import logger
 from gdsfactory.component import Component
-from gdsfactory.config import sparameters_path
 from gdsfactory.pdk import get_layer_stack
 from gdsfactory.technology import LayerStack
 from tqdm.auto import tqdm
 
+from gplugins.common.config import PATH
 from gplugins.common.utils import port_symmetries
 from gplugins.common.utils.get_sparameters_path import (
     get_sparameters_path_meep as get_sparameters_path,
@@ -30,7 +30,7 @@ from gplugins.gmeep.write_sparameters_meep_mpi import (
 
 core_materials = multiprocessing.cpu_count()
 
-temp_dir_default = Path(sparameters_path) / "temp"
+temp_dir_default = Path(PATH.sparameters) / "temp"
 
 
 def write_sparameters_meep_batch(

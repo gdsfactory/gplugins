@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import gdsfactory as gf
-from kfactory import kdb
+import pytest
 
 from gplugins.lumerical.write_sparameters_lumerical import (
     _get_component_with_background_layers,
@@ -31,6 +31,5 @@ def test_materializes_background_layer_with_exclusions() -> None:
     )
 
     result = _get_component_with_background_layers(component, layer_stack)
-    region = kdb.Region(result.kdb_cell.begin_shapes_rec(result.kcl.layer(1, 0)))
 
-    assert region.area() == 64_000_000
+    assert result.area((1, 0)) == pytest.approx(64.0)
