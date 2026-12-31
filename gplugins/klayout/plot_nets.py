@@ -4,12 +4,12 @@ from itertools import combinations
 import matplotlib.pyplot as plt
 import networkx as nx
 from gdsfactory.typings import PathType
-from klayout.db import NetlistSpiceReaderDelegate
 from matplotlib.figure import Figure
 
 from gplugins.klayout.netlist_graph import networkx_from_spice
 from gplugins.klayout.netlist_spice_reader import (
     GdsfactorySpiceReader,
+    NetlistSpiceReaderDelegate,
 )
 
 
@@ -19,19 +19,20 @@ def plot_nets(
     include_labels: bool = True,
     top_cell: str | None = None,
     nodes_to_reduce: Collection[str] | None = None,
-    spice_reader: type[NetlistSpiceReaderDelegate] = GdsfactorySpiceReader,
+    spice_reader: type[NetlistSpiceReaderDelegate]
+    | NetlistSpiceReaderDelegate = GdsfactorySpiceReader,
 ) -> None | Figure:
-    """Plots the connectivity between the components in the KLayout LayoutToNetlist file from :func:`~get_l2n`.
+    """Plots the connectivity between the components in the extracted LayoutToNetlist from :func:`~get_l2n`.
 
     Args:
-        filepath: Path to the KLayout LayoutToNetlist file or a SPICE netlist.
-            File extensions should be `.l2n` and `.spice`, respectively.
+        filepath: Path to a text netlist written by ``LayoutToNetlist.write_l2n``
+            or a SPICE netlist.
         interactive: Whether to plot an interactive graph with `pyvis` or not.
         include_labels: Whether to include net labels in the graph connected to corresponding cells.
         top_cell: The name of the top cell to consider for the NetworkX graph. Defaults to all top cells.
         nodes_to_reduce: Nodes to reduce to a single edge. Comparison made with Python ``in`` operator.
             Helpful for reducing trivial waveguide elements.
-        spice_reader: The KLayout Spice reader to use for parsing SPICE netlists.
+        spice_reader: The SPICE reader to use for parsing SPICE netlists.
     """
     G_connectivity = networkx_from_spice(
         filepath=filepath,

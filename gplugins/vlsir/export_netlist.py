@@ -16,13 +16,6 @@ from itertools import count
 from typing import Any
 
 import vlsirtools
-from klayout.db import (
-    Circuit,  # Equivalent to Module
-    # Pin, # Equivalent to Port
-    Net,  # Equivalent to Signal
-    Netlist,  # Equivalent to Package
-    SubCircuit,  # Equivalent to Instance with a Reference Module
-)
 from vlsir.circuit_pb2 import (
     Connection,
     ConnectionTarget,
@@ -33,6 +26,8 @@ from vlsir.circuit_pb2 import (
     Signal,
 )
 from vlsir.utils_pb2 import Param, Reference
+
+from gplugins.klayout.netlist import Circuit, Net, Netlist, SubCircuit
 
 __SUPPORTED_FORMATS = ["spice", "spectre", "xyce", "verilog"]
 
@@ -60,16 +55,20 @@ def _temp_net(counter: Iterator[int]) -> str:
 def _net_name(net: Net, counter: Iterator[int]) -> str:
     """Get the name of a `Net`."""
     if net.name is None:
-        return _temp_net(counter)
+        cache = getattr(net, "_spice_name", None)
+        if cache is None:
+            cache = _temp_net(counter)
+            net._spice_name = cache
+        return cache
     net_name = net.expanded_name()
     return net_name.replace("$", "")
 
 
 def _instance_name(instance: SubCircuit, counter: Iterator[int]) -> str:
     """Get the name of a `SubCircuit` instance."""
-    if instance.name is None:
-        return _temp_net(counter)
     instance_name = instance.expanded_name()
+    if instance_name in (None, ""):
+        return _temp_net(counter)
     return instance_name.replace("$", "")
 
 
