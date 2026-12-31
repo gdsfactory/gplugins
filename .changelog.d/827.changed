@@ -1,0 +1,1 @@
+Extract layout nets and read SPICE without KLayout. The netlist writer saves SPICE text. Binary KLayout netlists are unsupported and connectivity comes from the active gdsfactory technology.
