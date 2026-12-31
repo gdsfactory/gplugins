@@ -210,7 +210,7 @@ def test_palace_capacitance_simulation_runs(geometry, tmp_path) -> None:
     assert matrix.shape == (2, 2)
     assert matrix[0, 0] > 0
     np.testing.assert_allclose(matrix, matrix[0, 0] * np.array([[1, -1], [-1, 1]]))
-    assert set(layer_stack.layers) == {"bw", "substrate"}
+    assert set(layer_stack.layers.keys()) == {"bw", "substrate"}
     assert results.mesh_location
     assert results.field_file_location
 
