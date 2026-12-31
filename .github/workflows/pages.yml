@@ -18,16 +18,15 @@ jobs:
     runs-on: ubuntu-24.04
     name: Build docs
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - parallel:
-          - uses: astral-sh/setup-uv@v7
+          - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
           - name: Setup Apptainer
-            uses: eWaterCycle/setup-apptainer@3f706d898c9db585b1d741b4692e66755f3a1b40
+            uses: eWaterCycle/setup-apptainer@3f706d898c9db585b1d741b4692e66755f3a1b40 # v2
             with:
               apptainer-version: 1.4.2
-          - name: Download Palace singularity definition
-            run: wget https://raw.githubusercontent.com/awslabs/palace/refs/tags/v0.16.0/singularity/singularity.def # Newer versions of palace have deprecated singularity definitions, so we pin to a specific version. TODO: Update this
-      # Elmer and the cache restore are independent, but must wait for Apptainer's apt install to avoid overlapping dpkg.
       - parallel:
           - name: Install Elmer and libglu1-mesa
             run: |
@@ -38,46 +37,8 @@ jobs:
               sudo apt-get install --yes elmerfem-csc libglu1-mesa
               command -v ElmerGrid
               command -v ElmerSolver
-          - name: Cache Palace container restore
-            id: cache-palace-restore
-            uses: actions/cache/restore@v6
-            with:
-              path: palace.sif
-              key: palace-container-${{ runner.os }}-${{ hashFiles('singularity.def') }}
-      - name: Build palace from source
-        if: steps.cache-palace-restore.outputs.cache-hit != 'true'
-        run: |
-          echo "Building Palace container from source (this may take a while)…"
-          echo "Note: This is a one-time build that will be cached for future runs"
-          timeout 3600 sudo apptainer build palace.sif singularity.def || {
-            echo "Build timed out or failed after 60 minutes. Palace will not be available for docs."
-            exit 0
-          }
-      - name: Cache Palace container save
-        uses: actions/cache/save@v6
-        if: steps.cache-palace-restore.outputs.cache-hit != 'true' && hashFiles('palace.sif') != ''
-        with:
-          path: palace.sif
-          key: palace-container-${{ runner.os }}-${{ hashFiles('singularity.def') }}
-      - name: Create palace alias
-        run: |
-          if [ -f "palace.sif" ]; then
-            # Create a shell script that acts as an alias for palace
-            echo '#!/bin/bash' > palace
-            echo "exec apptainer run $GITHUB_WORKSPACE/palace.sif \"\$@\" " >> palace
-            chmod +x palace
-            echo "$GITHUB_WORKSPACE" >> $GITHUB_PATH
-            echo "Palace executable created successfully"
-          else
-            echo "Palace container not available - notebooks requiring Palace will be skipped"
-          fi
-      - name: Verify Palace installation
-        run: |
-          if [ -f "palace.sif" ]; then
-            palace --help || echo "Palace help failed but container exists"
-          else
-            echo "Palace container not found, skipping verification"
-          fi
+          - uses: ./.github/actions/palace
+            continue-on-error: true
       - name: Build docs
         env:
           SIMCLOUD_APIKEY: ${{ secrets.SIMCLOUD_APIKEY }}
@@ -90,7 +51,7 @@ jobs:
           uv run make nbdocs
           uv run zensical build --strict -f docs/zensical.yml
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: "./docs/_build/html/"
 
@@ -107,4 +68,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

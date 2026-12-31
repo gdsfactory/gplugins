@@ -13,9 +13,11 @@ jobs:
   pre-commit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-      - uses: pre-commit/action@v3.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -28,25 +30,19 @@ jobs:
         plugin: [emode, femwell, meow, sax, tidy3d, klayout, vlsir, path_length_analysis, elmer, ansys, comsol]
         os: [ubuntu-latest]
         python-version: [3.12]
-        exclude:
-          - plugin: femwell
-            os: macos-latest
-          - plugin: femwell
-            os: windows-latest
-          - plugin: sax
-            python-version: 3.13
-
     name: Test ${{ matrix.plugin }} ${{ matrix.os }} ${{ matrix.python-version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - if: ${{ matrix.os == 'ubuntu-latest' }}
         run: |
           sudo apt-get install -y libglu1-mesa
       - name: Install dependencies
         run: |
           uv venv -p ${{ matrix.python-version }}
-          uv pip install .[${{ matrix.plugin }},dev] setuptools
+          uv pip install '.[${{ matrix.plugin }},dev]' setuptools
           make test-data
       - name: Test with pytest
         run: |
@@ -59,10 +55,12 @@ jobs:
     runs-on: ubuntu-latest
     name: Test meep ubuntu-latest 3.13
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Setup Miniconda
-        uses: conda-incubator/setup-miniconda@v4
+        uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4.1.0
         with:
           auto-update-conda: true
           python-version: 3.13
@@ -75,7 +73,7 @@ jobs:
           conda create -n mp python=3.13 -y
           conda activate mp
           conda install -c conda-forge pymeep pymeep-extras -y
-          uv pip install --python "$(which python)" .[meep,dev] setuptools
+          uv pip install --python "$(which python)" '.[meep,dev]' setuptools
           make test-data
       - name: Test with pytest
         shell: bash -l {0}
@@ -89,67 +87,28 @@ jobs:
     name: Test palace ubuntu-24.04 3.12
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Setup Apptainer
-        uses: eWaterCycle/setup-apptainer@3f706d898c9db585b1d741b4692e66755f3a1b40
+        uses: eWaterCycle/setup-apptainer@3f706d898c9db585b1d741b4692e66755f3a1b40 # v2
         with:
           apptainer-version: 1.4.2
       - name: Install libglu1-mesa
         run: |
           sudo apt-get install -y libglu1-mesa
-      - name: Download Palace singularity definition
-        run: wget https://raw.githubusercontent.com/awslabs/palace/refs/tags/v0.16.0/singularity/singularity.def # Newer versions of palace have deprecated singularity definitions, so we pin to a specific version. TODO: Update this
-      - name: Pin Palace source and fail hard on build errors
-        run: |
-          # The upstream definition clones the default branch, which needs C++20 and no longer
-          # builds with the container's GCC 11. Pin it to the release the definition comes from.
-          sed -i 's|git clone https://github.com/awslabs/palace.git /opt/palace-src|git clone --branch v0.16.0 --depth 1 https://github.com/awslabs/palace.git /opt/palace-src|' singularity.def
-          # Without -e a failed compile is masked by the later commands in %post, and the
-          # partially built image is cached and silently reused by every following run.
-          sed -i '/^%post -c \/bin\/bash$/a\    set -e' singularity.def
-          grep -q '^    set -e$' singularity.def
-          grep -q -- '--branch v0.16.0' singularity.def
-      - name: Cache Palace container restore
-        id: cache-palace-restore
-        uses: actions/cache/restore@v6
-        with:
-          path: palace.sif
-          key: palace-container-${{ runner.os }}-v0.16.0-${{ hashFiles('singularity.def') }}
-      - name: Build palace from source
-        if: steps.cache-palace-restore.outputs.cache-hit != 'true'
-        run: |
-          echo "Building Palace container from source (this may take a while)…"
-          echo "Note: This is a one-time build that will be cached for future runs"
-          # sudo resets PATH, so apptainer from the action tool cache is not on it
-          timeout 3600 sudo env "PATH=$PATH" "$(command -v apptainer)" build palace.sif singularity.def || {
-            echo "Build timed out or failed after 60 minutes. Palace tests will be skipped."
-            exit 1
-          }
-      - name: Cache Palace container save
-        uses: actions/cache/save@v6
-        if: steps.cache-palace-restore.outputs.cache-hit != 'true'
-        with:
-          path: palace.sif
-          key: palace-container-${{ runner.os }}-v0.16.0-${{ hashFiles('singularity.def') }}
-      - name: Create palace alias
-        run: |
-          # Create a shell script that acts as an alias for palace
-          echo '#!/bin/bash' > palace
-          echo "sudo apptainer run $GITHUB_WORKSPACE/palace.sif \"\$@\" " >> palace
-          chmod +x palace
-          echo "$GITHUB_WORKSPACE" >> $GITHUB_PATH
-          echo "Palace executable created successfully"
-      - name: Verify Palace installation
-        run: palace --version
+      - uses: ./.github/actions/palace
       - name: Test with pytest
-        run: sudo env "PATH=$PATH" "$(which uv)" run --python 3.12 --extra dev --extra meshwell pytest gplugins/palace -v
+        run: uv run --python 3.12 --extra dev --extra meshwell pytest gplugins/palace -v
 
   test_code_coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install libglu1-mesa
         run: |
           sudo apt-get install -y libglu1-mesa
@@ -160,7 +119,7 @@ jobs:
         run: |
           make cov
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
