@@ -42,3 +42,20 @@ def test_tm_220nm_silicon() -> None:
         polarization="tm",
     )
     np.testing.assert_allclose(neffs, [2.0546], atol=1e-4)
+
+
+@pytest.mark.parametrize("thickness", [0.1, 0.22, 0.3, 0.6, 1.0, 2.0])
+@pytest.mark.parametrize("polarization", ["te", "tm"])
+def test_number_of_modes(polarization: str, thickness: float) -> None:
+    """A symmetric slab guides ceil(V / pi) modes, with V = k0 h sqrt(n_core**2 - n_clad**2)."""
+    neffs = get_effective_indices(
+        core_material=N_CORE,
+        nsubstrate=N_CLAD,
+        clad_materialding=N_CLAD,
+        thickness=thickness,
+        wavelength=WAVELENGTH,
+        polarization=polarization,
+    )
+    v = 2 * np.pi / WAVELENGTH * thickness * np.sqrt(N_CORE**2 - N_CLAD**2)
+    assert len(neffs) == np.ceil(v / np.pi)
+    assert np.all(np.diff(neffs) > 0)
