@@ -882,10 +882,14 @@ def sweep_bend_mismatch(
     track_modes: bool = False,
     modes_to_track: Sequence[int] = (0,),
 ) -> np.ndarray:
-    """Overlap integral squared for the bend mode mismatch loss.
+    """Power transmission through the two straight/bend interfaces of a bend.
 
-    The loss is squared because you hit the bend loss twice
-    (from bend to straight and from straight to bend).
+    The overlap of the power-normalized bend and straight modes is the
+    amplitude transmission t through a single interface, so |t|^2 is the
+    power transmission through one interface. The bend is entered and left
+    (straight to bend, then bend to straight), which gives two interfaces,
+    so the returned value is (|t|^2)^2 = |t|^4. This is why the overlap is
+    squared twice.
 
     Args:
         waveguide: base waveguide geometry.
@@ -894,6 +898,11 @@ def sweep_bend_mismatch(
             the best overlap for each tracked straight mode.
         modes_to_track: straight mode indices to track. Required when
             track_modes is True.
+
+    Returns:
+        Array of |t|^4 with one row per radius. It has one column per mode
+        when num_modes > 1 (or per tracked mode if track_modes is True), and
+        is one-dimensional for a single mode.
     """
     if track_modes:
         if len(modes_to_track) == 0:
@@ -915,15 +924,16 @@ def sweep_bend_mismatch(
         bend = Waveguide(bend_radius=radius, **kwargs)
         overlap = bend.overlap(straight)
 
+        # Power transmission through one straight <-> bend interface: |t|^2.
         if track_modes:
             best = [np.max(np.abs(overlap[:, m]) ** 2) for m in modes_to_track]
             results.append(best)
         else:
-            results.append(
-                np.diagonal(overlap) ** 2 if straight.num_modes > 1 else overlap**2
-            )
+            amplitude = np.diagonal(overlap) if straight.num_modes > 1 else overlap
+            results.append(np.abs(amplitude) ** 2)
 
-    return np.abs(results) ** 2
+    # Square again: two interfaces (straight -> bend and bend -> straight).
+    return np.asarray(results) ** 2
 
 
 def sweep_coupling_length(
