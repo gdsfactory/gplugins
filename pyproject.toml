@@ -41,7 +41,7 @@ file = "LICENSE"
 ansys = ["polars", "pyaedt>=1.8.0"]
 comsol = ["MPh>=1.4,<2", "shapely"]
 dev = [
-  "gmsh<5",
+  "gmsh<6",
   "hypothesis",
   "numba>=0.60",
   "pre-commit",
@@ -63,9 +63,9 @@ docs = [
   "scikit-learn",
   "zensical>=0.0.46,<0.1.0"
 ]
-elmer = ["gmsh<5", "jinja2", "meshwell~=2.1.1", "nest-asyncio", "pandas"]
+elmer = ["gmsh<6", "jinja2", "meshwell~=2.1.1", "nest-asyncio", "pandas"]
 emode = ["emode>=1.1.27"]
-femwell = ["femwell~=0.1.11", "gmsh<5", "meshwell~=2.1.1"]
+femwell = ["femwell~=0.1.11", "gmsh<6", "meshwell~=2.1.1"]
 gfviz = ["jinja2", "fastapi", "shapely", "natsort"]
 klayout = [
   "gitpython",
@@ -79,7 +79,7 @@ klayout = [
 luminescent = ["luminescent>=0.2.12,<4.9.0", "sortedcontainers"]
 maintainer = ["mypy", "tbump", "towncrier"]
 meow = ["meow-sim>=0.15", "sax>=0.17,<0.19", "tidy3d>=2.11.1,<2.13.0"]
-meshwell = ["gmsh<5", "shapely", "meshwell~=2.1.1"]
+meshwell = ["gmsh<6", "shapely", "meshwell~=2.1.1"]
 path_length_analysis = ["bokeh", "networkx", "numba>=0.60", "shapely"]
 sax = ["sax>=0.17,<0.19"]
 schematic = ["bokeh", "ipywidgets", "natsort"]
