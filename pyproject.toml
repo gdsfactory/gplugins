@@ -76,7 +76,7 @@ klayout = [
   "vlsir",
   "vlsirtools"
 ]
-luminescent = ["luminescent>=0.2.12,<4.9.0", "sortedcontainers"]
+luminescent = ["luminescent>=0.2.12,<4.12.0", "sortedcontainers"]
 maintainer = ["mypy", "tbump", "towncrier"]
 meow = ["meow-sim>=0.15", "sax>=0.17,<0.19", "tidy3d>=2.11.1,<2.13.0"]
 meshwell = ["gmsh<5", "shapely", "meshwell~=2.1.1"]
